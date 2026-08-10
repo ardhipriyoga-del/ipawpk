@@ -696,9 +696,9 @@ export default function IGDWardPage() {
     setSelected(null);
     setActionPatient(patient);
     setActionType(type);
-    setActionText(
-      `Pasien IGD dengan SPRI. Tujuan transfer: ${patient.transferDestination || 'belum tersedia'}. `,
-    );
+    // Komentar harus berasal dari user. Informasi SPRI dan tujuan transfer
+    // tetap ditampilkan di konteks dialog, bukan disalin sebagai isi operan.
+    setActionText('');
   };
 
   const closePatientAction = () => {
