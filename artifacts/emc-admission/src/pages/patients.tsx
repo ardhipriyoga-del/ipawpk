@@ -135,6 +135,7 @@ export default function Patients() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRuangan, setFilterRuangan] = useState('all');
   const [filterSumber, setFilterSumber] = useState<'all' | 'manual' | 'trakcare'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'aktif' | 'rencana_pulang' | 'pending'>('all');
   const [dischargeSearch, setDischargeSearch] = useState('');
 
   // Sync state
@@ -437,7 +438,12 @@ export default function Patients() {
       const matchRuangan = filterRuangan === 'all' || (p.ward || p.roomName) === filterRuangan;
       const sumber = p.sumberData ?? 'manual';
       const matchSumber = filterSumber === 'all' || sumber === filterSumber;
-      return matchSearch && matchRuangan && matchSumber;
+      const matchStatus =
+        filterStatus === 'all' ||
+        (filterStatus === 'aktif' && (p.status === 'aktif' || p.status === 'pulang_pending')) ||
+        (filterStatus === 'rencana_pulang' && p.status === 'pulang_pending') ||
+        (filterStatus === 'pending' && getPatientPendings(p).length > 0);
+      return matchSearch && matchRuangan && matchSumber && matchStatus;
     })
     // Pasien terbaru masuk rawat inap tampil paling kiri/atas
     .sort((a, b) => {
@@ -448,6 +454,9 @@ export default function Patients() {
 
   // ── Stats ───────────────────────────────────────────────────────────────────
   const totalPasien = patients.length;
+  const pasienAktif = patients.filter(p => p.status === 'aktif' || p.status === 'pulang_pending').length;
+  const pasienRencanaPulang = patients.filter(p => p.status === 'pulang_pending').length;
+  const pasienPending = patients.filter(p => getPatientPendings(p).length > 0).length;
   const pasienManual = patients.filter(p => !p.sumberData || p.sumberData === 'manual').length;
   const pasienTrakCare = patients.filter(p => p.sumberData === 'trakcare').length;
   const dischargeCandidates = patients
@@ -691,7 +700,7 @@ export default function Patients() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Pasien Rawat Inap</h1>
           <p className="text-muted-foreground mt-1">
-            {patients.length} pasien aktif — klik kartu untuk detail, tambah pending, atau just info.
+            {patients.length} pasien dalam daftar — klik kartu untuk detail, tambah pending, atau just info.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
@@ -760,6 +769,34 @@ export default function Patients() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Filter status pasien */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard
+          icon={<Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
+          label="Pasien Aktif"
+          value={pasienAktif}
+          color="bg-blue-50 dark:bg-blue-950/30"
+          onClick={() => setFilterStatus(filterStatus === 'aktif' ? 'all' : 'aktif')}
+          active={filterStatus === 'aktif'}
+        />
+        <StatCard
+          icon={<ClipboardCheck className="w-5 h-5 text-orange-600 dark:text-orange-400" />}
+          label="Rencana Pulang"
+          value={pasienRencanaPulang}
+          color="bg-orange-50 dark:bg-orange-950/30"
+          onClick={() => setFilterStatus(filterStatus === 'rencana_pulang' ? 'all' : 'rencana_pulang')}
+          active={filterStatus === 'rencana_pulang'}
+        />
+        <StatCard
+          icon={<Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />}
+          label="Pasien Pending"
+          value={pasienPending}
+          color="bg-amber-50 dark:bg-amber-950/30"
+          onClick={() => setFilterStatus(filterStatus === 'pending' ? 'all' : 'pending')}
+          active={filterStatus === 'pending'}
+        />
       </div>
 
       {/* Shortlist konfirmasi pasien pulang */}
@@ -887,8 +924,18 @@ export default function Patients() {
           <option value="manual">Manual</option>
           <option value="trakcare">TrakCare</option>
         </select>
-        {(searchTerm || filterRuangan !== 'all' || filterSumber !== 'all') && (
-          <Button variant="ghost" size="icon" onClick={() => { setSearchTerm(''); setFilterRuangan('all'); setFilterSumber('all'); }}>
+        {(searchTerm || filterRuangan !== 'all' || filterSumber !== 'all' || filterStatus !== 'all') && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => {
+              setSearchTerm('');
+              setFilterRuangan('all');
+              setFilterSumber('all');
+              setFilterStatus('all');
+            }}
+            title="Reset semua filter"
+          >
             <X className="w-4 h-4" />
           </Button>
         )}
@@ -1118,7 +1165,7 @@ export default function Patients() {
           <p className="text-sm mt-1">
             {patients.length === 0
               ? 'Belum ada data pasien. Tambah manual atau sinkronisasi dari TrakCare.'
-              : 'Coba ubah filter atau kata kunci pencarian.'}
+              : 'Coba ubah filter status, ruangan, sumber, atau kata kunci pencarian.'}
           </p>
         </div>
       )}
