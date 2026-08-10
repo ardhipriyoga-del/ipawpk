@@ -10,6 +10,7 @@ import {
   getChecklistHistory,
   getChecklistMasters,
   getChecklistStatus,
+  isChecklistAnswerComplete,
   saveChecklistEpisode,
   syncChecklistPatients,
   type ChecklistStatus,
@@ -88,7 +89,7 @@ function FieldInput({
   if (master.tipe === 'yesno') {
     return (
       <select value={value} onChange={event => onChange(event.target.value)} className={common}>
-        <option value="">Pilih jawaban</option><option value="Ya">Ya</option><option value="Tidak">Tidak</option>
+        <option value="">Pilih jawaban</option><option value="Ya">Ya</option><option value="Belum">Belum</option><option value="Tidak">Tidak</option>
       </select>
     );
   }
@@ -205,11 +206,15 @@ export default function ChecklistPasienPage() {
   const archive = async () => {
     if (!selected || !user || user.role !== 'superuser') return;
     if (!window.confirm(`Arsipkan checklist ${selected.namaPasien} secara manual?`)) return;
-    await archiveChecklistEpisode(selected, user.namaLengkap || user.username);
-    setSelected(null);
-    toast.success('Checklist diarsipkan ke History Checklist.');
-    await triggerAutoBackup();
-    await load();
+    try {
+      await archiveChecklistEpisode(selected, user.namaLengkap || user.username);
+      setSelected(null);
+      toast.success('Checklist diarsipkan ke History Checklist.');
+      await triggerAutoBackup();
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Checklist belum dapat diarsipkan.');
+    }
   };
 
   const filteredActive = useMemo(() => {
@@ -363,9 +368,7 @@ export default function ChecklistPasienPage() {
                     const answer = selectedHistory.answers?.[master.id] || '';
                     const visible = !master.kondisi || String(selectedHistory.answers?.[master.kondisi.fieldId] || '').toLowerCase() === master.kondisi.value.toLowerCase();
                     if (!visible) return null;
-                    const checked = master.tipe === 'checkbox'
-                      ? ['true', 'ya', '1'].includes(answer.toLowerCase())
-                      : Boolean(answer.trim());
+                    const checked = isChecklistAnswerComplete(master, answer);
                     return (
                       <div key={master.id} className="flex items-start justify-between gap-4 px-3 py-2.5 text-sm">
                         <div><p className="font-medium">{master.nama}</p><p className="text-xs text-muted-foreground">{checklistFieldLabel(master.tipe)}</p></div>

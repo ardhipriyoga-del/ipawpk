@@ -152,9 +152,13 @@ function isVisible(master: ChecklistMaster, answers: Record<string, string>): bo
   return valueText(answers[master.kondisi.fieldId]).toLowerCase() === master.kondisi.value.toLowerCase();
 }
 
-function isFilled(master: ChecklistMaster, value: string | undefined): boolean {
+export function isChecklistAnswerComplete(master: ChecklistMaster, value: string | undefined): boolean {
   const answer = valueText(value).toLowerCase();
   if (master.tipe === 'checkbox') return answer === 'true' || answer === 'ya' || answer === '1';
+  // A yes/no answer is only complete when the requested action/verification
+  // is confirmed with "Ya". "Tidak", "Belum", and an empty answer remain
+  // pending so the episode cannot be moved to checklist history.
+  if (master.tipe === 'yesno') return answer === 'ya';
   return Boolean(answer);
 }
 
@@ -177,7 +181,7 @@ export function getChecklistStatus(
 ): { status: ChecklistStatus; completedCount: number; totalRequired: number; overdue: boolean; reminderToday: boolean } {
   const visible = getVisibleMasters(masters, answers);
   const required = visible.filter(master => master.wajib);
-  const completedCount = visible.filter(master => isFilled(master, answers[master.id])).length;
+  const completedCount = visible.filter(master => isChecklistAnswerComplete(master, answers[master.id])).length;
   // A reminder-enabled date field represents a deadline. The date may already
   // be filled while other required checklist items are still pending, so do
   // not require the reminder field itself to be empty before surfacing its
@@ -195,7 +199,7 @@ export function getChecklistStatus(
     actionBillingReminder === 'overdue';
   const reminderToday = deadlineMasters.some(master => reminderState(master, answers[master.id]) === 'today') ||
     actionBillingReminder === 'today';
-  const complete = required.every(master => isFilled(master, answers[master.id]));
+  const complete = required.every(master => isChecklistAnswerComplete(master, answers[master.id]));
   return {
     status: complete ? 'selesai' : overdue ? 'terlambat' : reminderToday ? 'reminder' : 'belum_selesai',
     completedCount,
@@ -476,6 +480,11 @@ export async function saveChecklistEpisode(
 
 export async function archiveChecklistEpisode(episode: ChecklistEpisode, userName: string): Promise<void> {
   const db = await getDB();
+  const masters = await ensureDefaultChecklistMasters();
+  const status = getChecklistStatus(masters, episode.answers);
+  if (status.status !== 'selesai') {
+    throw new Error('Checklist belum selesai. Semua item wajib harus dijawab Ya atau dicentang sebelum masuk riwayat.');
+  }
   const history: ChecklistHistory = {
     id: generateUUID(),
     episodeNo: episode.episodeNo,
