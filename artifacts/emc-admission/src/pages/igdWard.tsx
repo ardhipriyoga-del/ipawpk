@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { apiUrl, getApiBaseUrl, hasApiProxy } from '@/lib/apiConfig';
 import { parseIGDWardHTML } from '@/lib/trakcareParser';
 import { enrichTrakCareBirthDates } from '@/lib/trakcareClient';
-import { getDB, type JustInfo, type Pending } from '@/lib/db';
+import { getDB, type Pending } from '@/lib/db';
 import { generateUUID, getCurrentShift } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { EpisodeLink } from '@/components/EpisodeLink';
@@ -254,7 +254,7 @@ function getTimerBadgeColor(timerColor: string): string {
 interface PatientCardProps {
   patient: IGDPatient;
   onClick: () => void;
-  onAction: (type: 'operan' | 'justInfo') => void;
+  onAction: () => void;
   wardKey: string;
   showTransitBadge?: boolean;
 }
@@ -394,17 +394,10 @@ const PatientCard: React.FC<PatientCardProps> = ({ patient, onClick, onAction, s
       <div className="mt-3 flex gap-1.5 border-t border-gray-100 pt-2 dark:border-gray-700">
         <button
           type="button"
-          onClick={(event) => { event.stopPropagation(); onAction('operan'); }}
+          onClick={(event) => { event.stopPropagation(); onAction(); }}
           className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300"
         >
           <FileText className="h-3 w-3" /> Beri Operan
-        </button>
-        <button
-          type="button"
-          onClick={(event) => { event.stopPropagation(); onAction('justInfo'); }}
-          className="inline-flex min-h-8 flex-1 items-center justify-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 text-[10px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300"
-        >
-          <Info className="h-3 w-3" /> Just Info
         </button>
       </div>
     </motion.div>
@@ -420,7 +413,7 @@ interface WardBoxProps {
   colorClass: string;
   headerBg: string;
   onCardClick: (p: IGDPatient) => void;
-  onAction: (p: IGDPatient, type: 'operan' | 'justInfo') => void;
+  onAction: (p: IGDPatient) => void;
   minHeight?: string;
   showDensity?: boolean;
   showTransitBadge?: boolean;
@@ -477,7 +470,7 @@ const WardBox: React.FC<WardBoxProps> = ({
                 patient={p}
                 wardKey={wardKey}
                 onClick={() => onCardClick(p)}
-                onAction={(type) => onAction(p, type)}
+                onAction={() => onAction(p)}
                 showTransitBadge={showTransitBadge}
               />
             ))
@@ -600,7 +593,7 @@ export default function IGDWardPage() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<IGDPatient | null>(null);
   const [actionPatient, setActionPatient] = useState<IGDPatient | null>(null);
-  const [actionType, setActionType] = useState<'operan' | 'justInfo' | null>(null);
+  const [actionType, setActionType] = useState<'operan' | null>(null);
   const [actionText, setActionText] = useState('');
   const [actionSaving, setActionSaving] = useState(false);
   const [countdown, setCountdown] = useState(AUTO_REFRESH_INTERVAL / 1000);
@@ -692,10 +685,10 @@ export default function IGDWardPage() {
     });
   };
 
-  const openPatientAction = (patient: IGDPatient, type: 'operan' | 'justInfo') => {
+  const openPatientAction = (patient: IGDPatient) => {
     setSelected(null);
     setActionPatient(patient);
-    setActionType(type);
+    setActionType('operan');
     // Komentar harus berasal dari user. Informasi SPRI dan tujuan transfer
     // tetap ditampilkan di konteks dialog, bukan disalin sebagai isi operan.
     setActionText('');
@@ -717,50 +710,35 @@ export default function IGDWardPage() {
       const db = await getDB();
       const now = Date.now();
 
-      if (actionType === 'justInfo') {
-        const info: JustInfo = {
-          id: generateUUID(),
-          noRM: actionPatient.noRM,
-          episodeNo: actionPatient.episode,
-          isi: actionText.trim(),
-          shift: getCurrentShift(),
+      const pending: Pending = {
+        id: generateUUID(),
+        noRM: actionPatient.noRM,
+        episodeNo: actionPatient.episode,
+        namaPasien: actionPatient.nama,
+        ruangan: actionPatient.lokasi || 'IGD Ward',
+        kelas: '-',
+        dpjp: actionPatient.dokter || '-',
+        payor: actionPatient.penjamin || '-',
+        kategori: 'IGD Ward',
+        isiPending: actionText.trim(),
+        prioritas: 'normal',
+        status: 'pending',
+        deadline: null,
+        shift: getCurrentShift(),
+        userId: user.id,
+        userName: user.namaLengkap,
+        komentar: [],
+        auditLog: [{
+          action: 'Dibuat dari IGD Ward',
           userId: user.id,
           userName: user.namaLengkap,
-          createdAt: now,
-        };
-        await db.put('justInfos', info);
-        toast.success('Just Info pasien IGD berhasil disimpan.');
-      } else {
-        const pending: Pending = {
-          id: generateUUID(),
-          noRM: actionPatient.noRM,
-          episodeNo: actionPatient.episode,
-          namaPasien: actionPatient.nama,
-          ruangan: actionPatient.lokasi || 'IGD Ward',
-          kelas: '-',
-          dpjp: actionPatient.dokter || '-',
-          payor: actionPatient.penjamin || '-',
-          kategori: 'IGD Ward',
-          isiPending: actionText.trim(),
-          prioritas: 'normal',
-          status: 'pending',
-          deadline: null,
-          shift: getCurrentShift(),
-          userId: user.id,
-          userName: user.namaLengkap,
-          komentar: [],
-          auditLog: [{
-            action: 'Dibuat dari IGD Ward',
-            userId: user.id,
-            userName: user.namaLengkap,
-            timestamp: now,
-          }],
-          createdAt: now,
-          updatedAt: now,
-        };
-        await db.put('pendings', pending);
-        toast.success('Pasien IGD berhasil ditambahkan ke Pending Operan.');
-      }
+          timestamp: now,
+        }],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.put('pendings', pending);
+      toast.success('Pasien IGD berhasil ditambahkan ke Pending Operan.');
 
       closePatientAction();
     } catch {
@@ -967,10 +945,8 @@ export default function IGDWardPage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {actionType === 'operan'
-                ? <FileText className="h-4 w-4 text-emerald-600" />
-                : <Info className="h-4 w-4 text-blue-600" />}
-              {actionType === 'operan' ? 'Beri Operan Pasien IGD' : 'Tambah Just Info Pasien IGD'}
+              <FileText className="h-4 w-4 text-emerald-600" />
+              Beri Operan Pasien IGD
             </DialogTitle>
           </DialogHeader>
           {actionPatient && (
@@ -983,16 +959,14 @@ export default function IGDWardPage() {
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="igd-action-text" className="text-sm font-semibold">
-                  {actionType === 'operan' ? 'Isi operan' : 'Isi informasi'} <span className="text-red-500">*</span>
+                  Isi operan <span className="text-red-500">*</span>
                 </label>
                 <textarea
                   id="igd-action-text"
                   value={actionText}
                   onChange={(event) => setActionText(event.target.value)}
                   className="min-h-[130px] w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  placeholder={actionType === 'operan'
-                    ? 'Tulis hal yang perlu ditindaklanjuti shift berikutnya...'
-                    : 'Tulis informasi penting untuk diketahui shift berikutnya...'}
+                  placeholder="Tulis hal yang perlu ditindaklanjuti shift berikutnya..."
                   required
                   autoFocus
                 />
@@ -1004,9 +978,7 @@ export default function IGDWardPage() {
                 <Button
                   type="submit"
                   disabled={actionSaving || !actionText.trim() || !user}
-                  className={actionType === 'operan'
-                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    : 'bg-blue-600 text-white hover:bg-blue-700'}
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
                 >
                   {actionSaving
                     ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
