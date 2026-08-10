@@ -14,7 +14,7 @@ import {
   Calendar, ChevronRight, User2, BedDouble, Stethoscope, MapPin, ShieldCheck,
   CreditCard, AlertCircle, CheckCircle2, Phone, Save, DollarSign,
   RefreshCw, Cloud, CloudOff, Users, Database, UserPlus,
-  Pencil, Trash2, Printer, Activity, Cake,
+  Pencil, Trash2, Printer, Activity, Cake, ClipboardCheck, ArrowRight,
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter
@@ -135,6 +135,7 @@ export default function Patients() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRuangan, setFilterRuangan] = useState('all');
   const [filterSumber, setFilterSumber] = useState<'all' | 'manual' | 'trakcare'>('all');
+  const [dischargeSearch, setDischargeSearch] = useState('');
 
   // Sync state
   const [isSyncing, setIsSyncing] = useState(false);
@@ -449,6 +450,22 @@ export default function Patients() {
   const totalPasien = patients.length;
   const pasienManual = patients.filter(p => !p.sumberData || p.sumberData === 'manual').length;
   const pasienTrakCare = patients.filter(p => p.sumberData === 'trakcare').length;
+  const dischargeCandidates = patients
+    .filter(patient => patient.status === 'pulang_pending')
+    .sort((a, b) => {
+      const aTime = a.dischargeDate ? new Date(a.dischargeDate).getTime() : 0;
+      const bTime = b.dischargeDate ? new Date(b.dischargeDate).getTime() : 0;
+      return aTime - bTime;
+    });
+  const filteredDischargeCandidates = dischargeCandidates.filter(patient => {
+    const query = dischargeSearch.trim().toLowerCase();
+    if (!query) return true;
+    return [patient.noRM, patient.namaPasien, patient.episodeNo, patient.ward, patient.roomName, patient.dpjp]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(query);
+  });
 
   const lastSyncLabel = lastSyncTime
     ? formatDateTime(lastSyncTime)
@@ -744,6 +761,95 @@ export default function Patients() {
           </div>
         </div>
       </div>
+
+      {/* Shortlist konfirmasi pasien pulang */}
+      {shouldConfirmMissingInpatient() && (
+        <Card className="overflow-hidden border-orange-200 bg-orange-50/40 shadow-sm dark:border-orange-900/60 dark:bg-orange-950/10">
+          <CardHeader className="border-b border-orange-200/80 bg-orange-100/50 px-4 py-3 dark:border-orange-900/50 dark:bg-orange-950/25">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-500 text-white shadow-sm">
+                  <ClipboardCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-orange-950 dark:text-orange-100">
+                    Shortlist Konfirmasi Pasien Pulang
+                    <span className="rounded-full bg-orange-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                      {dischargeCandidates.length}
+                    </span>
+                  </CardTitle>
+                  <p className="mt-1 text-xs text-orange-800/80 dark:text-orange-200/80">
+                    Pasien yang sudah tidak muncul di TrakCare dan menunggu konfirmasi jaminan akhir.
+                  </p>
+                </div>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-orange-700/60 dark:text-orange-300/60" />
+                <Input
+                  value={dischargeSearch}
+                  onChange={event => setDischargeSearch(event.target.value)}
+                  placeholder="Cari shortlist..."
+                  aria-label="Cari shortlist konfirmasi pasien pulang"
+                  className="h-9 border-orange-200 bg-background pl-9 text-xs dark:border-orange-800"
+                />
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-3">
+            {filteredDischargeCandidates.length > 0 ? (
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {filteredDischargeCandidates.map(patient => (
+                  <div
+                    key={patient.noRM}
+                    className="flex min-w-0 items-center gap-3 rounded-xl border border-orange-200/80 bg-background px-3 py-2.5 shadow-sm dark:border-orange-900/50"
+                  >
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">
+                      <User2 className="h-4 w-4" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openDetail(patient)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <p className="truncate text-xs font-extrabold text-foreground hover:text-primary">{patient.namaPasien}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        <span className="font-semibold text-foreground">{patient.noRM}</span>
+                        <span className="mx-1.5 text-muted-foreground/50">·</span>
+                        {getPatientRoomLabel(patient)}
+                      </p>
+                      <p className="mt-1 text-[10px] font-medium text-orange-700 dark:text-orange-300">
+                        Terdeteksi pulang {formatPatientDate(patient.dischargeDate)}
+                      </p>
+                    </button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setPendingDischargePatient(patient)}
+                      className="h-8 shrink-0 gap-1 bg-orange-600 px-2.5 text-[11px] font-bold text-white hover:bg-orange-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Konfirmasi
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-orange-300 bg-background/70 px-4 py-3 text-xs text-muted-foreground dark:border-orange-800">
+                <span>
+                  {dischargeCandidates.length === 0
+                    ? 'Belum ada pasien yang menunggu konfirmasi pulang.'
+                    : 'Tidak ada pasien yang cocok dengan pencarian.'}
+                </span>
+                {dischargeSearch && (
+                  <Button variant="ghost" size="sm" onClick={() => setDischargeSearch('')} className="h-7 gap-1 text-xs">
+                    Hapus pencarian <ArrowRight className="h-3.5 w-3.5 rotate-180" />
+                  </Button>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Sync progress indicator */}
       {isSyncing && (
