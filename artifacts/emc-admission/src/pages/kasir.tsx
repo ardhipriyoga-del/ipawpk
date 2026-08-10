@@ -1,8 +1,13 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import QRCode from 'qrcode';
 import { getDB, Patient, NotifikasiBillingStatus, KasirTemplate } from '../lib/db';
 import { useAuth } from '../context/AuthContext';
-import { ensureDefaultKasirTemplates } from './templatePesanKasir';
+import {
+  BILLING_TEMPLATE_CATEGORY,
+  BILLING_TEMPLATE_NAME,
+  DEFAULT_BILLING_TEMPLATE_BODY,
+  ensureDefaultKasirTemplates,
+} from './templatePesanKasir';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -16,7 +21,7 @@ import { EpisodeLink } from '@/components/EpisodeLink';
 import { formatDate } from '../lib/utils';
 import { triggerAutoBackup } from '../lib/cloudSync';
 import { sendWhatsApp } from '../lib/whatsapp';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const getGreeting = () => {
@@ -62,7 +67,7 @@ function billingCycleHariRawat(hariRawat: number): number | null {
 }
 
 // ── Placeholder utilities ─────────────────────────────────────────────────────
-const RUPIAH_KEYS = new Set(['billing', 'deposit', 'sisa_deposit', 'kekurangan']);
+const RUPIAH_KEYS = new Set(['billing', 'deposit', 'sisa_deposit', 'kekurangan', 'estimasi_billing']);
 
 const AUTO_KEYS = new Set([
   'nama_pasien', 'no_rm', 'episode', 'ruangan', 'kelas', 'dokter',
@@ -130,37 +135,23 @@ function labelForPlaceholder(key: string): string {
   return map[key] ?? key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-// ── Billing Sementara message builder ─────────────────────────────────────────
-function buildBillingMessage(p: Patient, hariRawat: number, estimasi: number): string {
-  return `Selamat ${getGreeting()}.
-
-Salam Sehat.
-
-Yth. Bapak/Ibu Keluarga Pasien,
-
-Kami ingin menyampaikan informasi mengenai estimasi sementara biaya perawatan pasien sebagai berikut:
-
-Nama Pasien : ${p.namaPasien}
-No. Rekam Medis : ${p.noRM}
-Penjamin : ${p.payor || '-'}
-Hari Perawatan : Hari ke-${hariRawat}
-
-Berdasarkan perhitungan hingga saat ini, estimasi total biaya perawatan sementara adalah sebesar Rp ${estimasi.toLocaleString('id-ID')}.
-
-Perlu kami sampaikan bahwa nominal tersebut masih bersifat estimasi dan dapat mengalami perubahan sesuai dengan perkembangan kondisi pasien, tindakan medis, pemeriksaan penunjang, pemberian obat, penggunaan alat kesehatan, maupun pelayanan lainnya selama masa perawatan.
-
-Apabila Bapak/Ibu memerlukan informasi lebih lanjut mengenai rincian biaya perawatan, silakan menghubungi Bagian Kasir Rawat Inap RS EMC Pekayon.
-
-Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.
-
-Hormat kami,
-
-Kasir Rawat Inap
-RS EMC Pekayon`;
+function buildBillingMessageFromTemplate(
+  p: Patient,
+  hariRawat: number,
+  estimasi: number,
+  template: string,
+  currentUser: { namaLengkap: string; username: string } = { namaLengkap: '', username: '' },
+): string {
+  return applyPlaceholders(template, p, currentUser, {
+    hari_rawat: String(hariRawat),
+    estimasi_billing: String(estimasi),
+    tanggal_masuk: fmtDate(p.admissionDate),
+  });
 }
 
 // ── Notifikasi Billing Tab ────────────────────────────────────────────────────
 function NotifikasiBillingTab() {
+  const { user } = useAuth();
   const [patients, setPatients]         = useState<Patient[]>([]);
   const [statusMap, setStatusMap]       = useState<Map<string, NotifikasiBillingStatus>>(new Map());
   const [estimasiInputs, setEstimasiInputs] = useState<Map<string, string>>(new Map());
@@ -181,10 +172,23 @@ function NotifikasiBillingTab() {
     message: string;
     dataUrl: string;
   } | null>(null);
+  const [billingTemplate, setBillingTemplate] = useState<KasirTemplate | null>(null);
+  const [templateDraft, setTemplateDraft] = useState(DEFAULT_BILLING_TEMPLATE_BODY);
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
+  const templateTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const load = useCallback(async () => {
     const db = await getDB();
+    await ensureDefaultKasirTemplates();
     const all = await db.getAll('patients');
+    const allTemplates = await db.getAll('kasirTemplates');
+    const savedBillingTemplate = allTemplates.find(template =>
+      template.namaTemplate === BILLING_TEMPLATE_NAME &&
+      template.kategori === BILLING_TEMPLATE_CATEGORY &&
+      template.aktif,
+    );
+    setBillingTemplate(savedBillingTemplate ?? null);
     const today = Date.now();
     const filtered = all.filter(p => {
       if (p.status !== 'aktif' && p.status !== 'pulang_pending') return false;
@@ -261,6 +265,15 @@ function NotifikasiBillingTab() {
     return () => window.clearInterval(interval);
   }, [load]);
 
+  const getBillingMessage = (p: Patient, hariRawat: number, estimasi: number) =>
+    buildBillingMessageFromTemplate(
+      p,
+      hariRawat,
+      estimasi,
+      billingTemplate?.isiTemplate ?? DEFAULT_BILLING_TEMPLATE_BODY,
+      user ?? { namaLengkap: '', username: '' },
+    );
+
   const hariRawatValues = useMemo(() => {
     const vals = new Set<number>();
     patients.forEach(p => vals.add(calcHariRawat(p.admissionDate)));
@@ -330,7 +343,7 @@ function NotifikasiBillingTab() {
   };
 
   const copyBillingMessage = (p: Patient, hariRawat: number, estimasi: number) => {
-    const msg = buildBillingMessage(p, hariRawat, estimasi);
+    const msg = getBillingMessage(p, hariRawat, estimasi);
     navigator.clipboard.writeText(msg).then(() => toast.success('Pesan disalin ke clipboard!'));
   };
 
@@ -339,7 +352,7 @@ function NotifikasiBillingTab() {
       toast.error('No HP Penanggung Jawab belum diisi di data pasien.');
       return;
     }
-    const msg = buildBillingMessage(p, hariRawat, estimasi);
+    const msg = getBillingMessage(p, hariRawat, estimasi);
     window.open(waLink(p.noHpPJ, msg), '_blank');
   };
 
@@ -353,7 +366,7 @@ function NotifikasiBillingTab() {
       return;
     }
 
-    const message = buildBillingMessage(p, hariRawat, estimasi);
+    const message = getBillingMessage(p, hariRawat, estimasi);
     setQrLoading(true);
     try {
       const dataUrl = await QRCode.toDataURL(waLink(p.noHpPJ, message), {
@@ -367,6 +380,71 @@ function NotifikasiBillingTab() {
       toast.error('QR Code gagal dibuat. Silakan coba lagi.');
     } finally {
       setQrLoading(false);
+    }
+  };
+
+  const openTemplateEditor = () => {
+    setTemplateDraft(billingTemplate?.isiTemplate ?? DEFAULT_BILLING_TEMPLATE_BODY);
+    setTemplateDialogOpen(true);
+  };
+
+  const insertTemplatePlaceholder = (placeholder: string) => {
+    const textarea = templateTextareaRef.current;
+    if (!textarea) {
+      setTemplateDraft(current => `${current}${placeholder}`);
+      return;
+    }
+    const start = textarea.selectionStart ?? templateDraft.length;
+    const end = textarea.selectionEnd ?? templateDraft.length;
+    const next = templateDraft.slice(0, start) + placeholder + templateDraft.slice(end);
+    setTemplateDraft(next);
+    window.setTimeout(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + placeholder.length, start + placeholder.length);
+    }, 0);
+  };
+
+  const saveBillingTemplate = async () => {
+    const content = templateDraft.trim();
+    if (!content) {
+      toast.error('Isi pesan tidak boleh kosong.');
+      return;
+    }
+    setTemplateSaving(true);
+    try {
+      const db = await getDB();
+      const now = Date.now();
+      const existing = await db.getAll('kasirTemplates');
+      const saved = existing.find(template =>
+        template.namaTemplate === BILLING_TEMPLATE_NAME &&
+        template.kategori === BILLING_TEMPLATE_CATEGORY,
+      );
+      const updated: KasirTemplate = {
+        ...(saved ?? {
+          namaTemplate: BILLING_TEMPLATE_NAME,
+          kategori: BILLING_TEMPLATE_CATEGORY,
+          aktif: true,
+          urutan: 8,
+          createdAt: now,
+        }),
+        isiTemplate: templateDraft,
+        updatedAt: now,
+      };
+      if (saved?.id != null) {
+        await db.put('kasirTemplates', updated);
+      } else {
+        const id = await db.add('kasirTemplates', updated);
+        updated.id = id;
+      }
+      setBillingTemplate(updated);
+      setTemplateDialogOpen(false);
+      await triggerAutoBackup();
+      toast.success('Pesan Notifikasi Billing Sementara berhasil disimpan.');
+    } catch (error) {
+      console.error('[Kasir] save billing template failed:', error);
+      toast.error('Gagal menyimpan pesan billing. Coba lagi.');
+    } finally {
+      setTemplateSaving(false);
     }
   };
 
@@ -407,6 +485,24 @@ function NotifikasiBillingTab() {
 
   return (
     <div className="space-y-4">
+      <Card className="border-primary/20 bg-primary/[0.03]">
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <FileText className="h-4 w-4 text-primary" />
+              Pesan Notifikasi Billing Sementara
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Pesan custom ini digunakan untuk Copy Pesan, WhatsApp, dan QR pada semua kartu pasien.
+            </p>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={openTemplateEditor} className="shrink-0 gap-2">
+            <Pencil className="h-3.5 w-3.5" />
+            Custom Pesan
+          </Button>
+        </CardContent>
+      </Card>
+
       {/* Summary counts */}
       <div className="grid grid-cols-3 gap-3">
         <div className="rounded-xl border bg-card p-4 text-center">
@@ -604,7 +700,7 @@ function NotifikasiBillingTab() {
                           <Phone className="w-3.5 h-3.5" /> {p.noHpPJ}
                         </span>
                         <a
-                          href={waLink(p.noHpPJ, buildBillingMessage(p, hariRawat, estimasiNum))}
+                          href={waLink(p.noHpPJ, getBillingMessage(p, hariRawat, estimasiNum))}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#25D366]/10 text-[#128C7E] border border-[#25D366]/30 hover:bg-[#25D366]/20 transition-colors"
@@ -723,6 +819,70 @@ function NotifikasiBillingTab() {
           })}
         </div>
       )}
+      <Dialog open={templateDialogOpen} onOpenChange={open => !open && setTemplateDialogOpen(false)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Custom Pesan Notifikasi Billing Sementara</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Ubah susunan kalimat sesuai kebutuhan. Placeholder akan otomatis diganti saat pesan dibuat.
+            </p>
+            <div className="flex flex-wrap gap-1.5 rounded-lg border bg-muted/30 p-3">
+              {[
+                ['{{salam}}', 'Salam'],
+                ['{{nama_pasien}}', 'Nama Pasien'],
+                ['{{no_rm}}', 'No. RM'],
+                ['{{penjamin}}', 'Penjamin'],
+                ['{{hari_rawat}}', 'Hari Rawat'],
+                ['{{estimasi_billing}}', 'Estimasi Billing'],
+                ['{{tanggal_masuk}}', 'Tanggal Masuk'],
+                ['{{ruangan}}', 'Ruangan'],
+                ['{{dokter}}', 'DPJP'],
+                ['{{nama_petugas}}', 'Nama Petugas'],
+              ].map(([placeholder, label]) => (
+                <button
+                  key={placeholder}
+                  type="button"
+                  onClick={() => insertTemplatePlaceholder(placeholder)}
+                  className="rounded border border-primary/30 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                  title={`Sisipkan ${label}`}
+                >
+                  {placeholder}
+                </button>
+              ))}
+            </div>
+            <textarea
+              ref={templateTextareaRef}
+              value={templateDraft}
+              onChange={event => setTemplateDraft(event.target.value)}
+              className="min-h-[360px] w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm font-mono leading-relaxed shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              aria-label="Isi custom pesan Notifikasi Billing Sementara"
+            />
+            <p className="text-xs text-muted-foreground">
+              Estimasi billing akan ditampilkan dalam format Rupiah. Pesan lama dapat dikembalikan dengan tombol “Gunakan Default”.
+            </p>
+          </div>
+          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setTemplateDraft(DEFAULT_BILLING_TEMPLATE_BODY)}
+              disabled={templateSaving}
+            >
+              Gunakan Default
+            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => setTemplateDialogOpen(false)} disabled={templateSaving}>
+                Batal
+              </Button>
+              <Button type="button" onClick={saveBillingTemplate} disabled={templateSaving || !templateDraft.trim()}>
+                {templateSaving ? 'Menyimpan...' : 'Simpan Pesan'}
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={Boolean(qrPayload)} onOpenChange={open => { if (!open) setQrPayload(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>

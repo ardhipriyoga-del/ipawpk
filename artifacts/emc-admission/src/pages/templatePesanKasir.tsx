@@ -11,6 +11,7 @@ import {
   Info, FileText, ToggleLeft, ToggleRight, Copy, CheckCircle2, RefreshCw,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { triggerAutoBackup } from '../lib/cloudSync';
 
 // ── Placeholder catalog ───────────────────────────────────────────────────────
 const PLACEHOLDER_LIST = [
@@ -36,6 +37,34 @@ const PLACEHOLDER_LIST = [
   { key: '{{sisa_deposit}}', label: 'Sisa Deposit (Rp - input manual)', auto: false },
   { key: '{{kekurangan}}', label: 'Kekurangan Bayar (Rp - input manual)', auto: false },
 ];
+
+export const BILLING_TEMPLATE_CATEGORY = 'Notifikasi Billing';
+export const BILLING_TEMPLATE_NAME = 'Notifikasi Billing Sementara';
+export const DEFAULT_BILLING_TEMPLATE_BODY = `Selamat {{salam}}.
+
+Salam Sehat.
+
+Yth. Bapak/Ibu Keluarga Pasien,
+
+Kami ingin menyampaikan informasi mengenai estimasi sementara biaya perawatan pasien sebagai berikut:
+
+Nama Pasien : {{nama_pasien}}
+No. Rekam Medis : {{no_rm}}
+Penjamin : {{penjamin}}
+Hari Perawatan : Hari ke-{{hari_rawat}}
+
+Berdasarkan perhitungan hingga saat ini, estimasi total biaya perawatan sementara adalah sebesar {{estimasi_billing}}.
+
+Perlu kami sampaikan bahwa nominal tersebut masih bersifat estimasi dan dapat mengalami perubahan sesuai dengan perkembangan kondisi pasien, tindakan medis, pemeriksaan penunjang, pemberian obat, penggunaan alat kesehatan, maupun pelayanan lainnya selama masa perawatan.
+
+Apabila Bapak/Ibu memerlukan informasi lebih lanjut mengenai rincian biaya perawatan, silakan menghubungi Bagian Kasir Rawat Inap RS EMC Pekayon.
+
+Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan terima kasih.
+
+Hormat kami,
+
+Kasir Rawat Inap
+RS EMC Pekayon`;
 
 // ── Default templates (seeded on first use) ───────────────────────────────────
 export const DEFAULT_KASIR_TEMPLATES: Omit<KasirTemplate, 'id' | 'createdAt' | 'updatedAt'>[] = [
@@ -167,15 +196,28 @@ Terimakasih.`,
     aktif: true,
     urutan: 7,
   },
+  {
+    namaTemplate: BILLING_TEMPLATE_NAME,
+    kategori: BILLING_TEMPLATE_CATEGORY,
+    isiTemplate: DEFAULT_BILLING_TEMPLATE_BODY,
+    aktif: true,
+    urutan: 8,
+  },
 ];
 
 // Seed default templates if store is empty
 export async function ensureDefaultKasirTemplates() {
   const db = await getDB();
   const existing = await db.getAll('kasirTemplates');
-  if (existing.length > 0) return;
   const now = Date.now();
-  for (const tpl of DEFAULT_KASIR_TEMPLATES) {
+  const templatesToSeed = existing.length === 0
+    ? DEFAULT_KASIR_TEMPLATES
+    : DEFAULT_KASIR_TEMPLATES.filter(tpl =>
+        !existing.some(item =>
+          item.namaTemplate === tpl.namaTemplate && item.kategori === tpl.kategori,
+        ),
+      );
+  for (const tpl of templatesToSeed) {
     await db.add('kasirTemplates', { ...tpl, createdAt: now, updatedAt: now });
   }
 }
@@ -416,7 +458,7 @@ export default function TemplatePesanKasirContent() {
   }, []);
 
   useEffect(() => {
-    load();
+    ensureDefaultKasirTemplates().then(load);
   }, [load]);
 
   const maxUrutan = templates.length > 0 ? Math.max(...templates.map(t => t.urutan)) : 0;
@@ -428,10 +470,12 @@ export default function TemplatePesanKasirContent() {
       const existing = await db.get('kasirTemplates', id);
       if (existing) {
         await db.put('kasirTemplates', { ...existing, ...form, updatedAt: now });
+        await triggerAutoBackup();
         toast.success('Template berhasil diperbarui.');
       }
     } else {
       await db.add('kasirTemplates', { ...form, createdAt: now, updatedAt: now });
+      await triggerAutoBackup();
       toast.success('Template berhasil ditambahkan.');
     }
     await load();
@@ -441,6 +485,7 @@ export default function TemplatePesanKasirContent() {
     if (!isSuperuser) return;
     const db = await getDB();
     await db.put('kasirTemplates', { ...tpl, aktif: !tpl.aktif, updatedAt: Date.now() });
+    await triggerAutoBackup();
     toast.success(`Template ${!tpl.aktif ? 'diaktifkan' : 'dinonaktifkan'}.`);
     await load();
   };
@@ -449,6 +494,7 @@ export default function TemplatePesanKasirContent() {
     if (!deleteConfirm?.id) return;
     const db = await getDB();
     await db.delete('kasirTemplates', deleteConfirm.id);
+    await triggerAutoBackup();
     toast.success('Template dihapus.');
     setDeleteConfirm(null);
     await load();
@@ -465,6 +511,7 @@ export default function TemplatePesanKasirContent() {
     const b = sorted[swapIdx];
     await db.put('kasirTemplates', { ...a, urutan: b.urutan, updatedAt: now });
     await db.put('kasirTemplates', { ...b, urutan: a.urutan, updatedAt: now });
+    await triggerAutoBackup();
     await load();
   };
 
@@ -476,6 +523,7 @@ export default function TemplatePesanKasirContent() {
       for (const tpl of DEFAULT_KASIR_TEMPLATES) {
         await db.add('kasirTemplates', { ...tpl, createdAt: now, updatedAt: now });
       }
+      await triggerAutoBackup();
       toast.success('Template default berhasil dimuat.');
       await load();
     } catch {

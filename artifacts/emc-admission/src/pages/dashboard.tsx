@@ -53,6 +53,11 @@ const IGD_TIMER_STYLE: Record<string, string> = {
   '':     'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:border-blue-800',
 };
 
+function isIgdWardPatient(patient: { ward?: string; roomName?: string }) {
+  return [patient.ward, patient.roomName]
+    .some(value => (value ?? '').trim().toLowerCase().includes('igd ward'));
+}
+
 export default function Dashboard() {
   const { user, login } = useAuth();
   const [stats, setStats] = useState({ activePatients: 0, totalPending: 0, pendingTodayCompleted: 0, pendingUnfinished: 0, pendingCritical: 0, operanToday: 0 });
@@ -162,8 +167,11 @@ export default function Dashboard() {
 
     // Just Info aktif = just info milik pasien yang masih aktif, diurutkan terbaru
     const patientNameMap = new Map(active.map(p => [p.noRM, p.namaPasien ?? p.noRM]));
+    const igdWardRMs = new Set(
+      active.filter(patient => isIgdWardPatient(patient)).map(patient => patient.noRM),
+    );
     const activeInfos = justInfos
-      .filter(j => activeRMs.has(j.noRM))
+      .filter(j => activeRMs.has(j.noRM) && !igdWardRMs.has(j.noRM))
       .sort((a, b) => b.createdAt - a.createdAt)
       .map(j => ({ ...j, namaPasien: patientNameMap.get(j.noRM) ?? j.noRM }));
     setActiveJustInfosDash(activeInfos);
