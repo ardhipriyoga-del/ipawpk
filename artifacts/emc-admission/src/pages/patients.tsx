@@ -131,6 +131,7 @@ export default function Patients() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [pendings, setPendings] = useState<Pending[]>([]);
   const [justInfos, setJustInfos] = useState<JustInfo[]>([]);
+  const [isLoadingPatients, setIsLoadingPatients] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRuangan, setFilterRuangan] = useState('all');
@@ -200,18 +201,23 @@ export default function Patients() {
 
   // ── Load data ───────────────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
-    const db = await getDB();
-    const [allPatients, allPendings, allJustInfos] = await Promise.all([
-      db.getAll('patients'),
-      db.getAll('pendings'),
-      db.getAll('justInfos'),
-    ]);
-    const showDischargeCandidates = shouldConfirmMissingInpatient();
-    setPatients(allPatients.filter(p =>
-      p.status === 'aktif' || (showDischargeCandidates && p.status === 'pulang_pending'),
-    ));
-    setPendings(allPendings);
-    setJustInfos(allJustInfos);
+    setIsLoadingPatients(true);
+    try {
+      const db = await getDB();
+      const [allPatients, allPendings, allJustInfos] = await Promise.all([
+        db.getAll('patients'),
+        db.getAll('pendings'),
+        db.getAll('justInfos'),
+      ]);
+      const showDischargeCandidates = shouldConfirmMissingInpatient();
+      setPatients(allPatients.filter(p =>
+        p.status === 'aktif' || (showDischargeCandidates && p.status === 'pulang_pending'),
+      ));
+      setPendings(allPendings);
+      setJustInfos(allJustInfos);
+    } finally {
+      setIsLoadingPatients(false);
+    }
   }, []);
 
   const loadSettings = useCallback(async () => {
@@ -693,47 +699,55 @@ export default function Patients() {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   return (
-    <div className="p-6 max-w-[1600px] mx-auto space-y-5">
+    <div className="min-h-[100dvh] bg-[radial-gradient(circle_at_top_right,hsl(var(--primary)/.08),transparent_28rem)] p-3 sm:p-5 lg:p-6 max-w-[1600px] mx-auto space-y-5">
 
       {/* Header + action buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Pasien Rawat Inap</h1>
-          <p className="text-muted-foreground mt-1">
-            {patients.length} pasien dalam daftar — klik kartu untuk detail, tambah pending, atau just info.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={openAddPatient}
-            className="gap-1.5"
-          >
-            <UserPlus className="w-4 h-4" /> Tambah Pasien
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => handleSync(false)}
-            disabled={isSyncing}
-            className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-            {isSyncing ? 'Menyinkronkan...' : 'Sinkronisasi TrakCare'}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => { loadData(); loadSettings(); }}
-            className="gap-1.5"
-          >
-            <RefreshCw className="w-4 h-4" /> Refresh
-          </Button>
+      <div className="operating-theatre-header rounded-2xl px-4 py-5 sm:px-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
+              <Activity className="h-3.5 w-3.5" /> Admission · Rawat Inap
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Pasien Rawat Inap</h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              Pantau pasien aktif, perhatian admission, dan rencana pulang dari satu ruang kerja.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openAddPatient}
+              data-testid="button-add-patient"
+              className="gap-1.5 bg-card/70"
+            >
+              <UserPlus className="h-4 w-4" /> Tambah Pasien
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => handleSync(false)}
+              disabled={isSyncing}
+              data-testid="button-sync-trakcare"
+              className="gap-1.5"
+            >
+              <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Menyinkronkan...' : 'Sinkronisasi'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => { loadData(); loadSettings(); }}
+              aria-label="Muat ulang data pasien"
+              data-testid="button-refresh-patients"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Stats bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Ringkasan inti */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           icon={<Users className="w-5 h-5 text-primary" />}
           label="Total Pasien"
@@ -742,7 +756,7 @@ export default function Patients() {
         />
         <StatCard
           icon={<User2 className="w-5 h-5 text-slate-600" />}
-          label="Pasien Manual"
+          label="Sumber manual"
           value={pasienManual}
           color="bg-slate-100 dark:bg-slate-800"
           onClick={() => setFilterSumber(filterSumber === 'manual' ? 'all' : 'manual')}
@@ -750,7 +764,7 @@ export default function Patients() {
         />
         <StatCard
           icon={<Cloud className="w-5 h-5 text-blue-500" />}
-          label="Pasien TrakCare"
+          label="Sumber TrakCare"
           value={pasienTrakCare}
           color="bg-blue-50 dark:bg-blue-900/20"
           onClick={() => setFilterSumber(filterSumber === 'trakcare' ? 'all' : 'trakcare')}
@@ -762,7 +776,7 @@ export default function Patients() {
             : <CloudOff className="w-5 h-5 text-muted-foreground shrink-0" />
           }
           <div className="min-w-0">
-            <div className="text-xs text-muted-foreground">Sinkronisasi Terakhir</div>
+            <div className="text-xs text-muted-foreground">Data terakhir disinkronkan</div>
             <div className="text-sm font-semibold truncate">{lastSyncLabel}</div>
             {autoSyncInterval !== 'manual' && (
               <div className="text-xs text-blue-500 mt-0.5">Auto setiap {autoSyncInterval} menit</div>
@@ -771,8 +785,16 @@ export default function Patients() {
         </div>
       </div>
 
-      {/* Filter status pasien */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* Status kerja — tiga angka ini menjadi filter cepat, bukan ringkasan yang berulang */}
+      <div className="rounded-2xl border border-border/80 bg-card/80 p-3 shadow-sm sm:p-4">
+        <div className="mb-3 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-bold">Prioritas daftar</p>
+            <p className="text-xs text-muted-foreground">Pilih status untuk mempersempit pasien yang perlu dipantau.</p>
+          </div>
+          <span className="text-xs font-medium text-muted-foreground">{filtered.length} ditampilkan</span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <StatCard
           icon={<Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
           label="Pasien Aktif"
@@ -797,6 +819,7 @@ export default function Patients() {
           onClick={() => setFilterStatus(filterStatus === 'pending' ? 'all' : 'pending')}
           active={filterStatus === 'pending'}
         />
+        </div>
       </div>
 
       {/* Shortlist konfirmasi pasien pulang */}
@@ -897,20 +920,47 @@ export default function Patients() {
       )}
 
       {/* Filters */}
-      <div className="flex flex-col md:flex-row gap-3 bg-card p-4 rounded-xl border border-border shadow-sm">
-        <div className="relative flex-1">
+      <div className="rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-bold">Cari dan saring pasien</p>
+            <p className="text-xs text-muted-foreground">Gunakan No. RM, nama, atau DPJP. Filter dapat digabungkan.</p>
+          </div>
+          {(searchTerm || filterRuangan !== 'all' || filterSumber !== 'all' || filterStatus !== 'all') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchTerm('');
+                setFilterRuangan('all');
+                setFilterSumber('all');
+                setFilterStatus('all');
+              }}
+              data-testid="button-reset-patient-filters"
+              className="h-8 shrink-0 gap-1 text-xs text-primary"
+            >
+              <X className="h-3.5 w-3.5" /> Reset
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 md:flex-row">
+          <div className="relative min-w-0 flex-1">
           <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Cari No RM, nama pasien, atau DPJP..."
+            placeholder="Cari No. RM, nama pasien, atau DPJP..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
-            className="pl-10 h-10 bg-background"
+            aria-label="Cari pasien berdasarkan No. RM, nama, atau DPJP"
+            data-testid="input-search-patients"
+            className="h-10 bg-background pl-10"
           />
-        </div>
+          </div>
         <select
           value={filterRuangan}
           onChange={e => setFilterRuangan(e.target.value)}
-          className="h-10 px-3 border border-input rounded-md bg-background text-sm min-w-[160px]"
+           aria-label="Filter ruangan"
+           data-testid="select-filter-ruangan"
+           className="h-10 min-w-0 rounded-md border border-input bg-background px-3 text-sm md:min-w-[160px]"
         >
           <option value="all">Semua Ruangan</option>
           {ruanganList.map(r => <option key={r} value={r}>{r}</option>)}
@@ -918,31 +968,30 @@ export default function Patients() {
         <select
           value={filterSumber}
           onChange={e => setFilterSumber(e.target.value as any)}
-          className="h-10 px-3 border border-input rounded-md bg-background text-sm min-w-[150px]"
+           aria-label="Filter sumber data"
+           data-testid="select-filter-sumber"
+           className="h-10 min-w-0 rounded-md border border-input bg-background px-3 text-sm md:min-w-[150px]"
         >
           <option value="all">Semua Sumber</option>
           <option value="manual">Manual</option>
           <option value="trakcare">TrakCare</option>
         </select>
-        {(searchTerm || filterRuangan !== 'all' || filterSumber !== 'all' || filterStatus !== 'all') && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => {
-              setSearchTerm('');
-              setFilterRuangan('all');
-              setFilterSumber('all');
-              setFilterStatus('all');
-            }}
-            title="Reset semua filter"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        )}
+        </div>
       </div>
 
       {/* Patient Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+      {isLoadingPatients ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="h-[330px] animate-pulse rounded-2xl border border-border bg-card/80 p-5">
+              <div className="flex gap-3"><div className="h-10 w-10 rounded-xl bg-muted" /><div className="flex-1 space-y-2"><div className="h-3 w-1/3 rounded bg-muted" /><div className="h-5 w-3/4 rounded bg-muted" /></div></div>
+              <div className="mt-6 grid grid-cols-2 gap-2"><div className="h-16 rounded-xl bg-muted" /><div className="h-16 rounded-xl bg-muted" /><div className="h-16 rounded-xl bg-muted" /><div className="h-16 rounded-xl bg-muted" /></div>
+              <div className="mt-4 h-14 rounded-xl bg-muted" />
+            </div>
+          ))}
+        </div>
+      ) : (
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {filtered.map(patient => {
           const ptPendings = getPatientPendings(patient);
           const critical = ptPendings.filter(p => p.prioritas === 'critical').length;
@@ -976,7 +1025,7 @@ export default function Patients() {
               onClick={() => openDetail(patient)}
             >
               <div className={`h-1.5 ${sideColor}`} />
-              <CardContent className="p-4 sm:p-5">
+               <CardContent className="p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300">
@@ -1118,7 +1167,7 @@ export default function Patients() {
                   {critical === 0 && urgent > 0 && <span className="shrink-0 rounded-full bg-orange-500 px-2 py-1 text-[10px] font-bold text-white">URGENT</span>}
                 </div>
 
-                <div className="mt-4 flex flex-col gap-2 border-t border-border/70 pt-3 sm:flex-row">
+                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border/70 pt-3">
                    <button
                      type="button"
                      onClick={e => { e.stopPropagation(); openDetail(patient); }}
@@ -1157,16 +1206,25 @@ export default function Patients() {
           );
         })}
       </div>
+      )}
 
-      {filtered.length === 0 && (
-        <div className="text-center py-20 text-muted-foreground bg-card rounded-xl border border-border">
-          <FileText className="w-12 h-12 mx-auto mb-4 opacity-20" />
-          <p className="text-lg font-semibold">Tidak ada pasien ditemukan</p>
+      {!isLoadingPatients && filtered.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-primary/30 bg-card px-5 py-16 text-center text-muted-foreground shadow-sm">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            {patients.length === 0 ? <Users className="h-7 w-7" /> : <Search className="h-7 w-7" />}
+          </div>
+          <p className="text-lg font-semibold text-foreground">{patients.length === 0 ? 'Belum ada pasien rawat inap' : 'Tidak ada pasien yang cocok'}</p>
           <p className="text-sm mt-1">
             {patients.length === 0
-              ? 'Belum ada data pasien. Tambah manual atau sinkronisasi dari TrakCare.'
-              : 'Coba ubah filter status, ruangan, sumber, atau kata kunci pencarian.'}
+              ? 'Tambahkan pasien manual atau jalankan sinkronisasi TrakCare untuk memulai daftar.'
+              : 'Ubah kata kunci atau filter untuk melihat hasil lainnya.'}
           </p>
+          {patients.length === 0 && (
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button size="sm" onClick={openAddPatient} data-testid="button-empty-add-patient"><UserPlus className="h-4 w-4" /> Tambah pasien</Button>
+              <Button size="sm" variant="outline" onClick={() => handleSync(false)} data-testid="button-empty-sync"><RefreshCw className="h-4 w-4" /> Sinkronisasi</Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -2018,6 +2076,17 @@ function StatCard({
   return (
     <div
       onClick={onClick}
+      onKeyDown={event => {
+        if (!onClick) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-pressed={onClick ? active : undefined}
+      data-testid={`stat-${label.toLowerCase().replace(/\s+/g, '-')}`}
       className={`rounded-xl border px-4 py-3 flex items-center gap-3 transition-all
         ${onClick ? 'cursor-pointer hover:shadow-md' : ''}
         ${active ? 'border-primary ring-1 ring-primary/40' : 'border-border bg-card'}
