@@ -32,13 +32,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Save, Download, Upload, Shield, Users, Building, Database, KeyRound, Eye, EyeOff, FileSpreadsheet, RefreshCw, Cloud, CloudOff, HardDrive, Terminal, Info, CheckCircle2, AlertCircle, Loader2, ShieldAlert, FileCode2, AlertTriangle, Timer, ShieldCheck, PackageOpen, WifiOff, MessageSquare, SlidersHorizontal, Volume2, Trash2 } from 'lucide-react';
+import { Save, Download, Upload, Shield, Users, Building, Database, KeyRound, Eye, EyeOff, FileSpreadsheet, RefreshCw, Cloud, CloudOff, HardDrive, Terminal, Info, CheckCircle2, AlertCircle, Loader2, ShieldAlert, FileCode2, AlertTriangle, Timer, ShieldCheck, PackageOpen, WifiOff, MessageSquare, SlidersHorizontal, Volume2, Trash2, Mail } from 'lucide-react';
 import MasterTarifContent from './masterTarif';
 import BillingRuleSettings from './billingRuleSettings';
 import TemplatePesanKasirContent from './templatePesanKasir';
 import MasterChecklistPasien from '../components/MasterChecklistPasien';
 import MasterEstimasiTindakanPanel from '../components/MasterEstimasiTindakanPanel';
 import WhatsAppSettingsPanel from '../components/WhatsAppSettingsPanel';
+import OutlookSettingsPanel from '../components/OutlookSettingsPanel';
 import {
   DEFAULT_OPERATING_THEATRE_CONFIG,
   fetchOperatingTheatre,
@@ -765,6 +766,7 @@ export default function SettingsPage() {
           />
         )}
          {isSuperuser && <TabButton active={activeTab === 'whatsapp'} onClick={() => setActiveTab('whatsapp')} icon={MessageSquare} label="WhatsApp" />}
+         {isSuperuser && <TabButton active={activeTab === 'outlook'} onClick={() => setActiveTab('outlook')} icon={Mail} label="Outlook" />}
         {isSuperuser && <TabButton active={activeTab === 'import'} onClick={() => setActiveTab('import')} icon={Upload} label="Import Data" />}
         {isSuperuser && <TabButton active={activeTab === 'masterTarif'} onClick={() => setActiveTab('masterTarif')} icon={FileSpreadsheet} label="Master Tarif" />}
         {isSuperuser && <TabButton active={activeTab === 'masterEstimasi'} onClick={() => setActiveTab('masterEstimasi')} icon={FileSpreadsheet} label="Master Estimasi Tindakan" />}
@@ -781,6 +783,7 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === 'whatsapp' && isSuperuser && <WhatsAppSettingsPanel />}
+      {activeTab === 'outlook' && isSuperuser && <OutlookSettingsPanel />}
 
       {activeTab === 'profil' && (
         <div className="space-y-6">

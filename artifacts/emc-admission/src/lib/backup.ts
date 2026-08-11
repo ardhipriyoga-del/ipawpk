@@ -72,6 +72,7 @@ const RESTORE_KEY_PATHS: Record<string, string> = {
   importLogs: 'id',
   activityLogs: 'id',
   settings: 'key',
+  outlookEmails: 'id',
   masterTarifs: 'id',
   masterTarifItems: 'id',
   estimasiBiaya: 'id',

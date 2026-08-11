@@ -96,6 +96,17 @@ export interface JustInfo {
   createdAt: number;
 }
 
+export interface OutlookEmail {
+  id: string;
+  subject: string;
+  senderName: string;
+  senderAddress: string;
+  receivedAt: string;
+  webLink: string | null;
+  matchedNoRM: string;
+  matchedEpisodeNo: string;
+}
+
 export interface OperanShift {
   id: string;
   tanggal: string;
@@ -758,6 +769,14 @@ interface EMCDBSchema extends DBSchema {
       'episodeNo': string;
     };
   };
+  outlookEmails: {
+    key: string;
+    value: OutlookEmail;
+    indexes: {
+      'matchedNoRM': string;
+      'receivedAt': string;
+    };
+  };
   operanShifts: {
     key: string;
     value: OperanShift;
@@ -929,7 +948,7 @@ let dbPromise: Promise<IDBPDatabase<EMCDBSchema>> | null = null;
 
 export const initDB = () => {
   if (!dbPromise) {
-    dbPromise = openDB<EMCDBSchema>('emc_admission_db', 21, {
+    dbPromise = openDB<EMCDBSchema>('emc_admission_db', 22, {
       upgrade(db, oldVersion, _newVersion, tx) {
         // v1 stores
         if (!db.objectStoreNames.contains('users')) {
@@ -953,6 +972,11 @@ export const initDB = () => {
           const jiStore = db.createObjectStore('justInfos', { keyPath: 'id' });
           jiStore.createIndex('noRM', 'noRM');
           jiStore.createIndex('episodeNo', 'episodeNo');
+        }
+        if (!db.objectStoreNames.contains('outlookEmails')) {
+          const emailStore = db.createObjectStore('outlookEmails', { keyPath: 'id' });
+          emailStore.createIndex('matchedNoRM', 'matchedNoRM');
+          emailStore.createIndex('receivedAt', 'receivedAt');
         }
         if (!db.objectStoreNames.contains('operanShifts')) {
           const osStore = db.createObjectStore('operanShifts', { keyPath: 'id' });

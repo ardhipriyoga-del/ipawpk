@@ -354,7 +354,7 @@ export const exportAllStores = async (): Promise<Record<string, any[]>> => {
   await initDefaultSettingsAndAdmin();
   const db = await getDB();
   const result: Record<string, any[]> = {};
-  const internalStores = new Set(['restorePoints', 'syncOutbox']);
+  const internalStores = new Set(['restorePoints', 'syncOutbox', 'outlookEmails']);
   // Read every object store that exists in the current browser database. This
   // automatically includes new feature stores added in future schema versions.
   for (const store of Array.from(db.objectStoreNames)) {

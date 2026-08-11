@@ -30,6 +30,7 @@ const STORE_KEY_FIELDS: Record<string, string> = {
   importLogs: 'id',
   activityLogs: 'id',
   settings: 'key',
+  outlookEmails: 'id',
   masterTarifs: 'id',
   masterTarifItems: 'id',
   syncLogs: 'id',

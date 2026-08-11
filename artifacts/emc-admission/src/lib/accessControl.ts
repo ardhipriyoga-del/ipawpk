@@ -48,7 +48,8 @@ export type SettingsTab =
   | 'download'
   | 'templatePesan'
   | 'billingRule'
-  | 'whatsapp';
+  | 'whatsapp'
+  | 'outlook';
 
 export function canAccessSettingsTab(role: AppRole, tab: SettingsTab): boolean {
   if (role === 'superuser') return true;

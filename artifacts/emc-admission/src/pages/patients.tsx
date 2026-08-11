@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 
-import { getDB, Patient, Pending, JustInfo } from '../lib/db';
+import { getDB, Patient, Pending, JustInfo, OutlookEmail } from '../lib/db';
 import { syncTrakCare, getLastSyncTime, SyncResult } from '../lib/trakcare';
 import { triggerAutoBackup } from '../lib/cloudSync';
 import EstimasiPanel from '../components/EstimasiPanel';
@@ -13,7 +13,7 @@ import {
   Search, Star, Clock, Info, FileText, Plus, X, Upload,
   Calendar, ChevronRight, User2, BedDouble, Stethoscope, MapPin, ShieldCheck,
   CreditCard, AlertCircle, CheckCircle2, Phone, Save, DollarSign,
-  RefreshCw, Cloud, CloudOff, Users, Database, UserPlus,
+  RefreshCw, Cloud, CloudOff, Users, Database, UserPlus, Mail,
   Pencil, Trash2, Printer, Activity, Cake, ClipboardCheck, ArrowRight,
 } from 'lucide-react';
 import {
@@ -131,6 +131,7 @@ export default function Patients() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [pendings, setPendings] = useState<Pending[]>([]);
   const [justInfos, setJustInfos] = useState<JustInfo[]>([]);
+  const [outlookEmails, setOutlookEmails] = useState<OutlookEmail[]>([]);
   const [isLoadingPatients, setIsLoadingPatients] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -203,10 +204,11 @@ export default function Patients() {
     setIsLoadingPatients(true);
     try {
       const db = await getDB();
-      const [allPatients, allPendings, allJustInfos] = await Promise.all([
+      const [allPatients, allPendings, allJustInfos, allOutlookEmails] = await Promise.all([
         db.getAll('patients'),
         db.getAll('pendings'),
         db.getAll('justInfos'),
+        db.getAll('outlookEmails'),
       ]);
       const showDischargeCandidates = shouldConfirmMissingInpatient();
       setPatients(allPatients.filter(p =>
@@ -214,6 +216,7 @@ export default function Patients() {
       ));
       setPendings(allPendings);
       setJustInfos(allJustInfos);
+      setOutlookEmails(allOutlookEmails);
     } finally {
       setIsLoadingPatients(false);
     }
@@ -891,6 +894,9 @@ export default function Patients() {
           const urgent   = ptPendings.filter(p => p.prioritas === 'urgent').length;
           const normal   = ptPendings.filter(p => p.prioritas === 'normal').length;
           const infoCount = getPatientJustInfos(patient).length;
+          const patientEmails = outlookEmails
+            .filter(email => email.matchedNoRM === patient.noRM)
+            .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
           const sideColor = critical > 0 ? 'bg-red-500' : urgent > 0 ? 'bg-orange-500' : 'bg-cyan-500';
           const isTrakCare = patient.sumberData === 'trakcare';
            const isDischargePending = patient.status === 'pulang_pending';
@@ -1032,6 +1038,48 @@ export default function Patients() {
                            Masuk: {admissionDiagnosis}
                          </p>
                        )}
+                    </div>
+                  </div>
+                )}
+
+                {patientEmails.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2.5 dark:border-sky-900/50 dark:bg-sky-950/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        <Mail className="h-3.5 w-3.5" /> Email Outlook
+                      </p>
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                        {patientEmails.length}
+                      </span>
+                    </div>
+                    <div className="mt-2 space-y-1.5">
+                      {patientEmails.slice(0, 2).map(email => (
+                        <div key={email.id} className="flex items-center justify-between gap-2 text-[11px]">
+                          <p className="min-w-0 truncate font-semibold text-sky-900 dark:text-sky-200" title={email.subject}>
+                            {email.subject}
+                          </p>
+                          {email.webLink ? (
+                            <a
+                              href={email.webLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={event => event.stopPropagation()}
+                              className="shrink-0 text-[10px] font-bold text-sky-700 hover:underline dark:text-sky-300"
+                            >
+                              Buka
+                            </a>
+                          ) : (
+                            <span className="shrink-0 text-[10px] text-sky-700/70 dark:text-sky-300/70">
+                              {new Date(email.receivedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {patientEmails.length > 2 && (
+                        <p className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                          +{patientEmails.length - 2} email lainnya
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}
