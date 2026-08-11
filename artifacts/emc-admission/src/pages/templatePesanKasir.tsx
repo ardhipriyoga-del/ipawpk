@@ -9,9 +9,11 @@ import { toast } from 'sonner';
 import {
   Plus, Pencil, Trash2, Eye, EyeOff, ArrowUp, ArrowDown,
   Info, FileText, ToggleLeft, ToggleRight, Copy, CheckCircle2, RefreshCw,
+  Save, Cloud, FileSpreadsheet, Loader2,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { triggerAutoBackup } from '../lib/cloudSync';
+import { backupData } from '../lib/backup';
 
 // ── Placeholder catalog ───────────────────────────────────────────────────────
 const PLACEHOLDER_LIST = [
@@ -449,6 +451,8 @@ export default function TemplatePesanKasirContent() {
   const [templates, setTemplates] = useState<KasirTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [savingAll, setSavingAll] = useState(false);
+  const [backingUpExcel, setBackingUpExcel] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<KasirTemplate | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<KasirTemplate | null>(null);
@@ -470,6 +474,57 @@ export default function TemplatePesanKasirContent() {
   }, [load]);
 
   const maxUrutan = templates.length > 0 ? Math.max(...templates.map(t => t.urutan)) : 0;
+
+  const handleSaveAll = async () => {
+    if (!isSuperuser || savingAll || templates.length === 0) return;
+    const invalid = templates.find(t => !t.namaTemplate.trim() || !t.isiTemplate.trim());
+    if (invalid) {
+      toast.error('Nama dan isi setiap template wajib diisi sebelum disimpan.');
+      return;
+    }
+
+    setSavingAll(true);
+    try {
+      const db = await getDB();
+      const now = Date.now();
+      const tx = db.transaction('kasirTemplates', 'readwrite');
+      for (const template of templates) {
+        await tx.store.put({
+          ...template,
+          namaTemplate: template.namaTemplate.trim(),
+          kategori: template.kategori.trim(),
+          isiTemplate: template.isiTemplate,
+          updatedAt: now,
+        });
+      }
+      await tx.done;
+
+      const backupStatus = await triggerAutoBackup();
+      await load();
+      toast.success(
+        backupStatus === 'synced'
+          ? 'Seluruh template tersimpan dan sudah dicadangkan ke Cloud.'
+          : 'Seluruh template tersimpan di perangkat. Backup Cloud akan dilanjutkan saat koneksi tersedia.',
+      );
+    } catch (error: any) {
+      toast.error(`Gagal menyimpan seluruh template: ${error?.message ?? 'Unknown error'}`);
+    } finally {
+      setSavingAll(false);
+    }
+  };
+
+  const handleBackupExcel = async () => {
+    if (backingUpExcel) return;
+    setBackingUpExcel(true);
+    try {
+      await backupData();
+      toast.success('Backup Excel lengkap berhasil didownload, termasuk seluruh Template Pesan Kasir.');
+    } catch (error: any) {
+      toast.error(`Gagal membuat backup Excel: ${error?.message ?? 'Unknown error'}`);
+    } finally {
+      setBackingUpExcel(false);
+    }
+  };
 
   const handleSave = async (form: FormState, id?: number) => {
     const db = await getDB();
@@ -563,6 +618,26 @@ export default function TemplatePesanKasirContent() {
         </div>
         {isSuperuser && (
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSaveAll}
+              disabled={savingAll || templates.length === 0}
+              className="gap-2"
+            >
+              {savingAll ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              {savingAll ? 'Menyimpan...' : 'Simpan Semua Template'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleBackupExcel}
+              disabled={backingUpExcel}
+              className="gap-2"
+            >
+              {backingUpExcel ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
+              {backingUpExcel ? 'Menyiapkan...' : 'Backup Excel Lengkap'}
+            </Button>
             {templates.length === 0 && (
               <Button variant="outline" size="sm" onClick={handleSeedDefaults} disabled={seeding} className="gap-2">
                 <RefreshCw className={`w-4 h-4 ${seeding ? 'animate-spin' : ''}`} />
@@ -584,6 +659,16 @@ export default function TemplatePesanKasirContent() {
           <p><strong>Input manual:</strong> {'{{'+'nama_penanggung_jawab}}'}, {'{{'+'billing}}'}, {'{{'+'deposit}}'}, {'{{'+'sisa_deposit}}'}, {'{{'+'kekurangan}}'}, atau placeholder kustom lainnya</p>
         </div>
       </div>
+
+      {isSuperuser && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-300">
+          <Cloud className="h-4 w-4 shrink-0" />
+          <span>
+            Tombol Simpan Semua Template menyimpan seluruh daftar ke perangkat dan mencadangkannya ke Cloud.
+            Backup Excel Lengkap juga menyertakan semua template ini.
+          </span>
+        </div>
+      )}
 
       {/* Empty state */}
       {templates.length === 0 && (
