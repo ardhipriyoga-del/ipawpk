@@ -205,21 +205,29 @@ Terimakasih.`,
   },
 ];
 
-// Seed default templates if store is empty
+// Seed default templates only when the master is genuinely new.
+//
+// Important: do not recreate individual defaults when they are deleted.
+// A missing default can be an intentional user choice, and automatically
+// adding it back on every page load makes the Delete action appear broken.
 export async function ensureDefaultKasirTemplates() {
   const db = await getDB();
   const existing = await db.getAll('kasirTemplates');
+  const initializedKey = 'kasirTemplatesInitialized';
+  const initialized = await db.get('settings', initializedKey);
+  if (initialized) return;
+  if (existing.length > 0) {
+    // Existing installations predate this marker. Treat their current
+    // collection as user-owned so a later "delete all" stays deleted.
+    await db.put('settings', { key: initializedKey, value: true });
+    return;
+  }
+
   const now = Date.now();
-  const templatesToSeed = existing.length === 0
-    ? DEFAULT_KASIR_TEMPLATES
-    : DEFAULT_KASIR_TEMPLATES.filter(tpl =>
-        !existing.some(item =>
-          item.namaTemplate === tpl.namaTemplate && item.kategori === tpl.kategori,
-        ),
-      );
-  for (const tpl of templatesToSeed) {
+  for (const tpl of DEFAULT_KASIR_TEMPLATES) {
     await db.add('kasirTemplates', { ...tpl, createdAt: now, updatedAt: now });
   }
+  await db.put('settings', { key: initializedKey, value: true });
 }
 
 // ── Highlight placeholders in preview text ────────────────────────────────────
