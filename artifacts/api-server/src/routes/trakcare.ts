@@ -61,13 +61,39 @@ function normalizeOtKey(value: string): string {
 }
 
 function splitCombinedOtIdentity(value: string, allowWhitespace = false): { noRM: string; episodeNo: string } {
-  const parts = value
+  const raw = value.replace(/\s+/g, " ").trim();
+  const cleanPart = (part: string, label: "rm" | "episode") => part
+    .replace(
+      label === "rm"
+        ? /^(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*/i
+        : /^(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*/i,
+      "",
+    )
+    .trim();
+  const labeled = raw.match(
+    /^(?:(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*([A-Za-z0-9]+).*?(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*([A-Za-z0-9]+)|(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*([A-Za-z0-9]+).*?(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*([A-Za-z0-9]+))$/i,
+  );
+  if (labeled) {
+    return labeled[1]
+      ? { noRM: labeled[1], episodeNo: labeled[2] }
+      : { noRM: labeled[4], episodeNo: labeled[3] };
+  }
+  const parts = raw
     .split(allowWhitespace ? /\s*(?:\||\/|\u2022|\s+)\s*/ : /\s*(?:\||\/|\u2022)\s*/)
     .map(part => part.trim())
     .filter(Boolean);
   return parts.length >= 2
-    ? { noRM: parts[0], episodeNo: parts[1] }
-    : { noRM: value.trim(), episodeNo: "" };
+    ? { noRM: cleanPart(parts[0], "rm"), episodeNo: cleanPart(parts[1], "episode") }
+    : { noRM: cleanPart(raw, "rm"), episodeNo: "" };
+}
+
+function isCombinedIdentityKey(key: string): boolean {
+  const normalized = normalizeOtKey(key);
+  const recordPart = "(?:nomr|mrn|mr|rm|medicalrecord|rekammedis)";
+  const episodePart = "(?:episode|ipk)";
+  return new RegExp(
+    `(?:${recordPart}).*(?:${episodePart})|(?:${episodePart}).*(?:${recordPart})`,
+  ).test(normalized);
 }
 
 function normalizePboUrl(raw: string, baseUrl: string): string {
@@ -122,21 +148,29 @@ function mapOtRow(headers: string[], values: string[], index: number, pboUrl = "
     const found = entries.find(([key, value]) => wanted.includes(normalizeOtKey(key)) && value.trim());
     return found?.[1]?.trim() ?? "";
   };
-  const noRMEntry = entries.find(([key, value]) =>
-    [
-      "No MR", "No. MR", "No RM", "No. RM", "MRN", "MR No", "MR No.",
-      "Medical Record Number", "Medical Record No", "MedicalRecordNumber",
-      "No Rekam Medis", "Nomor Rekam Medis", "Rekam Medis",
-      "No MR Episode", "No RM Episode", "MRN Episode", "MR No Episode",
-      "No MR / Episode", "No RM / Episode", "MRN / Episode", "MR No / Episode",
-    ].map(normalizeOtKey).includes(normalizeOtKey(key)) && value.trim(),
-  );
+  const noRMEntry = entries.find(([key, value]) => (
+    (
+      [
+        "No MR", "No. MR", "No RM", "No. RM", "MR", "RM", "MRN", "MR No", "MR No.",
+        "Medical Record Number", "Medical Record No", "MedicalRecordNumber",
+        "No Rekam Medis", "Nomor Rekam Medis", "Rekam Medis",
+        "No MR Episode", "No RM Episode", "MRN Episode", "MR No Episode",
+        "No MR / Episode", "No RM / Episode", "MRN / Episode", "MR No / Episode",
+        "No MR / No Episode", "No RM / No Episode", "MRN / No Episode",
+        "No MR / IPK", "No RM / IPK", "MRN / IPK", "RM / Episode", "MR / Episode",
+      ].map(normalizeOtKey).includes(normalizeOtKey(key))
+      || isCombinedIdentityKey(key)
+    )
+    && value.trim()
+  ));
   let noRM = noRMEntry?.[1]?.trim() ?? pick([
-    "No MR", "No. MR", "No RM", "No. RM", "MRN", "MR No", "MR No.",
+    "No MR", "No. MR", "No RM", "No. RM", "MR", "RM", "MRN", "MR No", "MR No.",
     "Medical Record Number", "Medical Record No", "MedicalRecordNumber",
     "No Rekam Medis", "Nomor Rekam Medis", "Rekam Medis",
     "No MR Episode", "No RM Episode", "MRN Episode", "MR No Episode",
     "No MR / Episode", "No RM / Episode", "MRN / Episode", "MR No / Episode",
+    "No MR / No Episode", "No RM / No Episode", "MRN / No Episode",
+    "No MR / IPK", "No RM / IPK", "MRN / IPK", "RM / Episode", "MR / Episode",
   ]);
   let episodeNo = pick([
     "Episode", "Episode No", "Episode No.", "Episode Number", "EpisodeNo",
@@ -144,7 +178,7 @@ function mapOtRow(headers: string[], values: string[], index: number, pboUrl = "
     "IPK Number", "Episode ID",
   ]);
   if (!episodeNo) {
-    const combinedHeader = Boolean(noRMEntry && /episode|ipk/i.test(normalizeOtKey(noRMEntry[0])));
+    const combinedHeader = Boolean(noRMEntry && isCombinedIdentityKey(noRMEntry[0]));
     const split = splitCombinedOtIdentity(noRM, combinedHeader);
     noRM = split.noRM;
     episodeNo = split.episodeNo;
@@ -270,7 +304,8 @@ function parseOperatingTheatreHtml(html: string, baseUrl: string) {
   const knownHeader = (value: string) => {
     const key = normalizeOtKey(value);
     return [
-      "nomr", "mrn", "medicalrecordnumber", "nomrepisode", "mrnepisode", "patient", "patientname", "namapasien",
+       "nomr", "mrn", "nomrepisode", "nomrnoepisode", "nomripk", "rmepisode", "mrepisode",
+       "medicalrecordnumber", "nomrepisode", "mrnepisode", "patient", "patientname", "namapasien",
       "operation", "operationdate", "operationtime", "tanggaloperasi", "jamoperasi",
       "operatingroom", "ruangoperasi", "surgeon", "surgeondoctor", "dpjp", "doctor",
     ].some(candidate => key.includes(candidate) || candidate.includes(key));

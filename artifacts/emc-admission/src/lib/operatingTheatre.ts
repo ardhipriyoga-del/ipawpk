@@ -64,13 +64,39 @@ function normalize(value: string): string {
 }
 
 function splitCombinedOtIdentity(value: string, allowWhitespace = false): { noRM: string; episodeNo: string } {
-  const parts = value
+  const raw = value.replace(/\s+/g, ' ').trim();
+  const cleanPart = (part: string, label: 'rm' | 'episode') => part
+    .replace(
+      label === 'rm'
+        ? /^(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*/i
+        : /^(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*/i,
+      '',
+    )
+    .trim();
+  const labeled = raw.match(
+    /^(?:(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*([A-Za-z0-9]+).*?(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*([A-Za-z0-9]+)|(?:no\.?\s*)?(?:episode|ipk)\s*[:#-]?\s*([A-Za-z0-9]+).*?(?:(?:no\.?\s*)?(?:rm|mr)|mrn)\s*[:#-]?\s*([A-Za-z0-9]+))$/i,
+  );
+  if (labeled) {
+    return labeled[1]
+      ? { noRM: labeled[1], episodeNo: labeled[2] }
+      : { noRM: labeled[4], episodeNo: labeled[3] };
+  }
+  const parts = raw
     .split(allowWhitespace ? /\s*(?:\||\/|\u2022|\s+)\s*/ : /\s*(?:\||\/|\u2022)\s*/)
     .map(part => part.trim())
     .filter(Boolean);
   return parts.length >= 2
-    ? { noRM: parts[0], episodeNo: parts[1] }
-    : { noRM: value.trim(), episodeNo: '' };
+    ? { noRM: cleanPart(parts[0], 'rm'), episodeNo: cleanPart(parts[1], 'episode') }
+    : { noRM: cleanPart(raw, 'rm'), episodeNo: '' };
+}
+
+function isCombinedIdentityKey(key: string): boolean {
+  const normalized = normalize(key);
+  const recordPart = '(?:nomr|mrn|mr|rm|medicalrecord|rekammedis)';
+  const episodePart = '(?:episode|ipk)';
+  return new RegExp(
+    `(?:${recordPart}).*(?:${episodePart})|(?:${episodePart}).*(?:${recordPart})`,
+  ).test(normalized);
 }
 
 function normalizePboUrl(raw: string, baseUrl = ''): string {
@@ -117,21 +143,29 @@ function mapRecord(record: Record<string, unknown>, index: number, baseUrl = '')
     if (found) consumed.add(found[0]);
     return found ? text(found[1]) : '';
   };
-  const noRMKey = Object.keys(record).find(key =>
-    [
-      'No MR', 'No. MR', 'No RM', 'No. RM', 'MRN', 'MR No', 'MR No.',
-      'Medical Record Number', 'Medical Record No', 'MedicalRecordNumber',
-      'No Rekam Medis', 'Nomor Rekam Medis', 'Rekam Medis',
-      'No MR Episode', 'No RM Episode', 'MRN Episode', 'MR No Episode',
-      'No MR / Episode', 'No RM / Episode', 'MRN / Episode', 'MR No / Episode',
-    ].map(normalize).includes(normalize(key)) && text(record[key]),
-  );
-  let noRM = pick([
-    'No MR', 'No. MR', 'No RM', 'No. RM', 'MRN', 'MR No', 'MR No.',
+  const noRMKey = Object.keys(record).find(key => (
+    (
+      [
+        'No MR', 'No. MR', 'No RM', 'No. RM', 'MR', 'RM', 'MRN', 'MR No', 'MR No.',
+        'Medical Record Number', 'Medical Record No', 'MedicalRecordNumber',
+        'No Rekam Medis', 'Nomor Rekam Medis', 'Rekam Medis',
+        'No MR Episode', 'No RM Episode', 'MRN Episode', 'MR No Episode',
+        'No MR / Episode', 'No RM / Episode', 'MRN / Episode', 'MR No / Episode',
+        'No MR / No Episode', 'No RM / No Episode', 'MRN / No Episode',
+        'No MR / IPK', 'No RM / IPK', 'MRN / IPK', 'RM / Episode', 'MR / Episode',
+      ].map(normalize).includes(normalize(key))
+      || isCombinedIdentityKey(key)
+    )
+    && text(record[key])
+  ));
+  let noRM = noRMKey ? text(record[noRMKey]) : pick([
+    'No MR', 'No. MR', 'No RM', 'No. RM', 'MR', 'RM', 'MRN', 'MR No', 'MR No.',
     'Medical Record Number', 'Medical Record No', 'MedicalRecordNumber',
     'No Rekam Medis', 'Nomor Rekam Medis', 'Rekam Medis',
     'No MR Episode', 'No RM Episode', 'MRN Episode', 'MR No Episode',
     'No MR / Episode', 'No RM / Episode', 'MRN / Episode', 'MR No / Episode',
+    'No MR / No Episode', 'No RM / No Episode', 'MRN / No Episode',
+    'No MR / IPK', 'No RM / IPK', 'MRN / IPK', 'RM / Episode', 'MR / Episode',
   ]);
   let episodeNo = pick([
     'Episode', 'Episode No', 'Episode No.', 'Episode Number', 'EpisodeNo',
@@ -139,7 +173,7 @@ function mapRecord(record: Record<string, unknown>, index: number, baseUrl = '')
     'IPK Number', 'Episode ID',
   ]);
   if (!episodeNo) {
-    const split = splitCombinedOtIdentity(noRM, Boolean(noRMKey && /episode|ipk/i.test(normalize(noRMKey))));
+    const split = splitCombinedOtIdentity(noRM, Boolean(noRMKey && isCombinedIdentityKey(noRMKey)));
     noRM = split.noRM;
     episodeNo = split.episodeNo;
   }
@@ -247,7 +281,8 @@ function parseHtmlPayload(html: string, baseUrl = ''): OperatingTheatrePatient[]
   const knownHeader = (value: string) => {
     const key = normalize(value);
     return [
-      'nomr', 'mrn', 'medicalrecordnumber', 'create', 'created', 'createdat', 'createddate',
+       'nomr', 'mrn', 'nomrepisode', 'nomrnoepisode', 'nomripk', 'rmepisode', 'mrepisode',
+       'medicalrecordnumber', 'create', 'created', 'createdat', 'createddate',
       'createdtime', 'datecreated', 'requestdate', 'dibuat',
       'patient', 'patientname', 'namapasien',
       'operation', 'operationdate', 'operationtime', 'tanggaloperasi', 'jamoperasi',
