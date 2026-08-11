@@ -1528,14 +1528,20 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
 
 // ── Page component ────────────────────────────────────────────────────────────
 export default function KasirPage({ section = 'pesan' }: { section?: KasirSection }) {
-  const title = section === 'ktm'
+  const [location, setLocation] = useLocation();
+  const activeSection: KasirSection = location === '/kasir/ktm'
+    ? 'ktm'
+    : location === '/kasir/notifikasi-billing'
+      ? 'notifikasi'
+      : section;
+  const title = activeSection === 'ktm'
     ? 'Kirim KTM'
-    : section === 'notifikasi'
+    : activeSection === 'notifikasi'
       ? 'Notifikasi Billing Sementara'
       : 'Pesan Kasir';
-  const description = section === 'ktm'
+  const description = activeSection === 'ktm'
     ? 'Buat dan kirim konfirmasi tindakan medis ke email asuransi pasien.'
-    : section === 'notifikasi'
+    : activeSection === 'notifikasi'
       ? 'Kelola notifikasi billing sementara untuk pasien rawat inap.'
       : 'Generate pesan konfirmasi WhatsApp untuk penanggung jawab pasien.';
 
@@ -1547,9 +1553,34 @@ export default function KasirPage({ section = 'pesan' }: { section?: KasirSectio
         <p className="text-muted-foreground mt-1">{description}</p>
       </div>
 
-      {section === 'notifikasi'
+      <div className="flex flex-wrap gap-1 bg-muted p-1 rounded-xl w-fit">
+        {([
+          { key: 'pesan', label: 'Pesan Kasir', icon: MessageCircle, path: '/kasir' },
+          { key: 'notifikasi', label: 'Notifikasi Billing Sementara', icon: BellRing, path: '/kasir/notifikasi-billing' },
+          { key: 'ktm', label: 'Kirim KTM', icon: Mail, path: '/kasir/ktm' },
+        ] as const).map(tab => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setLocation(tab.path)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeSection === tab.key
+                  ? 'bg-background shadow text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeSection === 'notifikasi'
         ? <NotifikasiBillingTab />
-        : <PesanKasirTab section={section} />}
+        : <PesanKasirTab section={activeSection === 'ktm' ? 'ktm' : 'pesan'} />}
     </div>
   );
 }

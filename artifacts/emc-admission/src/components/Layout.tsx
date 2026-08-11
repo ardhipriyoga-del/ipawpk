@@ -5,8 +5,8 @@ import { useAppContext } from '../context/AppContext';
 import {
   LayoutDashboard, Users, Clock, History,
   FileBarChart, Settings, LogOut, Moon, Sun, Menu, Info, MessageSquare,
-  RefreshCw, BookOpen, CloudCog, ClipboardList, Loader2, Bell, BellRing,
-  UserCircle2, UserRound, HelpCircle, ChevronDown, ShieldCheck, Activity, FileSignature, SlidersHorizontal, Hospital, Mail,
+  RefreshCw, BookOpen, CloudCog, ClipboardList, Loader2, Bell,
+  UserCircle2, UserRound, HelpCircle, ChevronDown, ShieldCheck, Activity, FileSignature, SlidersHorizontal, Hospital,
   CheckCheck, ExternalLink, VolumeX, X, Clock3, CheckCircle2, AlertCircle, HardDrive, Wifi, WifiOff,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -76,7 +76,6 @@ type NavigationItem = {
   path: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  children?: NavigationItem[];
 };
 
 const notificationCategoryLabel: Record<AppNotification['category'], string> = {
@@ -184,16 +183,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
         { path: '/monitoring-ktm', label: 'Monitoring KTM',       icon: Bell },
         { path: '/pasien-rencana-tindakan', label: 'Pasien Rencana Tindakan', icon: Hospital },
         { path: '/pending',        label: 'Pending Operan',       icon: Clock },
-        {
-          path: '/kasir',
-          label: 'Pesan Kasir',
-          icon: MessageSquare,
-          children: [
-            { path: '/kasir', label: 'Pesan Kasir', icon: MessageSquare },
-            { path: '/kasir/notifikasi-billing', label: 'Notifikasi Billing Sementara', icon: BellRing },
-            { path: '/kasir/ktm', label: 'Kirim KTM', icon: Mail },
-          ],
-        },
+        { path: '/kasir',          label: 'Pesan Kasir',          icon: MessageSquare },
         { path: '/billing-checker', label: 'Billing Checker',      icon: ShieldCheck },
         { path: '/igd-ward',        label: 'IGD Ward',             icon: Activity },
          { path: '/estimasi-biaya-tindakan', label: 'Estimasi Biaya Tindakan', icon: FileSignature },
@@ -274,42 +264,6 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
           {menuGroups.map((group, gi) => {
             const visibleItems = group.items.filter(item => user && canAccessPath(user.role, item.path));
             if (!visibleItems.length) return null;
-            const renderNavItem = (item: NavigationItem, depth = 0): React.ReactNode => {
-              if (!user || !canAccessPath(user.role, item.path)) return null;
-              const Icon = item.icon;
-              const isActive =
-                location === item.path ||
-                (item.path !== '/' && location.startsWith(item.path));
-              const hasChildren = Boolean(item.children?.length);
-
-              return (
-                <React.Fragment key={item.path}>
-                  <Link href={item.path}>
-                    <div
-                      className={`
-                        flex items-center gap-2.5 rounded-sm cursor-pointer transition-all duration-200
-                        ${depth === 0 ? 'px-3 py-1.5' : 'ml-3 px-3 py-1.5 border-l border-sidebar-border'}
-                        ${isActive
-                          ? 'bg-sidebar-primary text-sidebar-primary-foreground font-semibold shadow-sm'
-                          : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground font-medium'}
-                      `}
-                      title={!isSidebarOpen ? item.label : undefined}
-                    >
-                      <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'opacity-100' : 'opacity-70'}`} />
-                      {isSidebarOpen && (
-                        <span className="truncate text-[13px]">{item.label}</span>
-                      )}
-                    </div>
-                  </Link>
-                  {hasChildren && isSidebarOpen && (
-                    <div className="mt-0.5 space-y-0.5">
-                      {item.children!.map(child => renderNavItem(child, depth + 1))}
-                    </div>
-                  )}
-                </React.Fragment>
-              );
-            };
-
             return (
             <div key={group.label} className="space-y-1">
               {isSidebarOpen && (
@@ -321,7 +275,30 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
                 <div className="mx-3 my-2 border-t border-sidebar-border" />
               )}
               <div className="space-y-0.5">
-                {visibleItems.map(item => renderNavItem(item))}
+                {visibleItems.map(item => {
+                  const Icon = item.icon;
+                  const isActive =
+                    location === item.path ||
+                    (item.path !== '/' && location.startsWith(item.path));
+                  return (
+                    <Link key={item.path} href={item.path}>
+                      <div
+                        className={`
+                          flex items-center gap-2.5 px-3 py-1.5 rounded-sm cursor-pointer transition-all duration-200
+                          ${isActive
+                            ? 'bg-sidebar-primary text-sidebar-primary-foreground font-semibold shadow-sm'
+                            : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground font-medium'}
+                        `}
+                        title={!isSidebarOpen ? item.label : undefined}
+                      >
+                        <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'opacity-100' : 'opacity-70'}`} />
+                        {isSidebarOpen && (
+                          <span className="truncate text-[13px]">{item.label}</span>
+                        )}
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
             );
