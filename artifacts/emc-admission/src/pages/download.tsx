@@ -33,9 +33,10 @@ export default function DownloadPage() {
           <Badge variant="secondary" className="ml-1">Offline</Badge>
         </div>
         <p className="text-muted-foreground text-sm">
-           Unduh file HTML mandiri yang dapat dijalankan secara penuh tanpa internet — mencakup semua fitur:
+           Unduh file HTML mandiri yang dapat dijalankan dengan LocalDB tanpa internet — mencakup fitur:
            Dashboard, Pasien Rawat Inap, Pending Operan, Riwayat Pasien, Kasir, Laporan, Master Tarif,
-           Operating Theatre, Backup Cloud, Log Aktivitas (Audit Trail), dan Sinkronisasi TrakCare.
+           Operating Theatre, Backup Cloud, Log Aktivitas (Audit Trail), Sinkronisasi TrakCare, dan cache email Outlook.
+           Fitur Cloud, TrakCare, dan Outlook memerlukan jaringan serta koneksi/otorisasi masing-masing.
            Tersedia juga launcher khusus untuk mengaktifkan akses TrakCare KTM di versi offline.
         </p>
       </div>
@@ -77,11 +78,12 @@ export default function DownloadPage() {
                 </Badge>
               </div>
               <p className="text-sm text-muted-foreground">
-                Pengembangan ipaw.html · data kerja disimpan di LocalDB · Cloud hanya sebagai backup
+                 Versi LocalDB-first · data kerja disimpan di LocalDB · Cloud hanya sebagai backup
               </p>
               <p className="text-xs text-muted-foreground">
-                Tetap dapat digunakan saat internet terputus; backup otomatis dilanjutkan saat koneksi tersedia.
-                Untuk Windows, gunakan launcher V2 di bawah.
+                 Tetap dapat digunakan saat internet terputus; backup otomatis dilanjutkan saat koneksi tersedia.
+                 Cache email Outlook yang sudah tersimpan tetap tampil. Sinkronisasi Outlook memerlukan koneksi
+                 Microsoft yang aktif. Untuk Windows, gunakan launcher V2 di bawah.
               </p>
             </div>
             <a href={htmlV2FileUrl} download={htmlV2DownloadName}>
