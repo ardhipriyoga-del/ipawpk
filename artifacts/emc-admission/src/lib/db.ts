@@ -33,6 +33,8 @@ export interface Patient {
   diagnosaTambahan: string;
   alertVIP: string;
   noHpPJ?: string;
+  emailAsuransi?: string;
+  noKartuAsuransi?: string;
   status: 'aktif' | 'pulang' | 'pulang_pending';
   sumberData?: 'manual' | 'trakcare';
   bookmarked: boolean;

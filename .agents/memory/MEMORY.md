@@ -37,3 +37,4 @@
 - [Billing notification cycles](billing-notification-cycles.md) — sent billing notices reset to zero and unsent at each later even inpatient day.
 - [Offline realtime foundation](offline-realtime-foundation.md) — standalone ipaw.html authenticates locally and keeps durable pending changes in an IndexedDB outbox.
 - [Billing WhatsApp QR](qr-whatsapp-billing.md) — staff scans a local QR that opens a prefilled WhatsApp chat to the patient's family number.
+- [KTM email handoff](ktm-email-handoff.md) — KTM opens a reviewed, prefilled local email draft with insurer recipient and standardized subject.

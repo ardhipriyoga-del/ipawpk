@@ -24,6 +24,9 @@ const PLACEHOLDER_LIST = [
   { key: '{{kelas}}', label: 'Kelas Rawat', auto: true },
   { key: '{{dokter}}', label: 'DPJP', auto: true },
   { key: '{{penjamin}}', label: 'Penjamin / Payor', auto: true },
+  { key: '{{tanggal_lahir}}', label: 'Tanggal Lahir Pasien', auto: true },
+  { key: '{{email_asuransi}}', label: 'Email Asuransi', auto: true },
+  { key: '{{no_kartu_asuransi}}', label: 'No. Kartu Asuransi', auto: true },
   { key: '{{diagnosa}}', label: 'Diagnosa Pasien', auto: true },
   { key: '{{salam}}', label: 'Salam (Pagi/Siang/Sore/Malam)', auto: true },
   { key: '{{tanggal}}', label: 'Tanggal Hari Ini', auto: true },
@@ -33,6 +36,7 @@ const PLACEHOLDER_LIST = [
   { key: '{{hari_rawat}}', label: 'Hari Rawat (Notifikasi Billing)', auto: true },
   { key: '{{estimasi_billing}}', label: 'Estimasi Billing Sementara (Notifikasi Billing)', auto: true },
   { key: '{{tanggal_masuk}}', label: 'Tanggal Masuk Pasien (Notifikasi Billing)', auto: true },
+  { key: '{{permintaan}}', label: 'Permintaan (input manual)', auto: false },
   { key: '{{nama_penanggung_jawab}}', label: 'Nama Penanggung Jawab', auto: false },
   { key: '{{billing}}', label: 'Billing (Rp - input manual)', auto: false },
   { key: '{{deposit}}', label: 'Deposit (Rp - input manual)', auto: false },
@@ -205,6 +209,26 @@ Terimakasih.`,
     aktif: true,
     urutan: 8,
   },
+  {
+    namaTemplate: 'Kirim KTM — Konfirmasi Tindakan Medis',
+    kategori: 'Kirim KTM',
+    isiTemplate: `Dear tim,
+
+terlampir permintaan konfirmasi tindakan medis pasien :
+
+Nama : {{nama_pasien}}
+Tanggal Lahir : {{tanggal_lahir}}
+Penjamin : {{penjamin}}
+No kartu : {{no_kartu_asuransi}}
+
+Permintaan : {{permintaan}}
+
+Mohon diproses guna penerbitan penjaminan tindakn medis.
+
+Terimakasih.`,
+    aktif: true,
+    urutan: 9,
+  },
 ];
 
 // Seed default templates only when the master is genuinely new.
@@ -217,11 +241,28 @@ export async function ensureDefaultKasirTemplates() {
   const existing = await db.getAll('kasirTemplates');
   const initializedKey = 'kasirTemplatesInitialized';
   const initialized = await db.get('settings', initializedKey);
+  const ktmInitializedKey = 'kasirKtmTemplateInitialized';
+  const ktmInitialized = await db.get('settings', ktmInitializedKey);
+  const defaultKtm = DEFAULT_KASIR_TEMPLATES.find(template => template.kategori === 'Kirim KTM');
+
+  // Add the KTM default once for existing installations as an additive migration.
+  // The separate marker prevents a later intentional deletion from being undone.
+  if (initialized && !ktmInitialized && defaultKtm && !existing.some(template => template.kategori === 'Kirim KTM')) {
+    const now = Date.now();
+    await db.add('kasirTemplates', { ...defaultKtm, createdAt: now, updatedAt: now });
+    await db.put('settings', { key: ktmInitializedKey, value: true });
+    return;
+  }
   if (initialized) return;
   if (existing.length > 0) {
-    // Existing installations predate this marker. Treat their current
-    // collection as user-owned so a later "delete all" stays deleted.
+    // Existing installations predate this marker. Preserve their current
+    // collection, but add the new KTM default as an additive migration.
+    if (defaultKtm && !existing.some(template => template.kategori === 'Kirim KTM')) {
+      const now = Date.now();
+      await db.add('kasirTemplates', { ...defaultKtm, createdAt: now, updatedAt: now });
+    }
     await db.put('settings', { key: initializedKey, value: true });
+    await db.put('settings', { key: ktmInitializedKey, value: true });
     return;
   }
 
@@ -230,6 +271,7 @@ export async function ensureDefaultKasirTemplates() {
     await db.add('kasirTemplates', { ...tpl, createdAt: now, updatedAt: now });
   }
   await db.put('settings', { key: initializedKey, value: true });
+  await db.put('settings', { key: ktmInitializedKey, value: true });
 }
 
 // ── Highlight placeholders in preview text ────────────────────────────────────

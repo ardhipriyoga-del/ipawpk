@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import {
   Search, Copy, MessageCircle, X, Phone, User2, CreditCard,
-  Bell, Check, CheckCheck, BellRing, FileText, Settings, Pencil, Save, QrCode,
+  Bell, Check, CheckCheck, BellRing, FileText, Settings, Pencil, Save, QrCode, Mail,
 } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { EpisodeLink } from '@/components/EpisodeLink';
@@ -71,7 +71,8 @@ const RUPIAH_KEYS = new Set(['billing', 'deposit', 'sisa_deposit', 'kekurangan',
 
 const AUTO_KEYS = new Set([
   'nama_pasien', 'no_rm', 'episode', 'ruangan', 'kelas', 'dokter',
-  'penjamin', 'diagnosa', 'salam', 'tanggal', 'jam', 'nama_petugas', 'no_hp_penanggung_jawab',
+  'penjamin', 'tanggal_lahir', 'email_asuransi', 'no_kartu_asuransi',
+  'diagnosa', 'salam', 'tanggal', 'jam', 'nama_petugas', 'no_hp_penanggung_jawab',
   // billing-tab auto fields
   'hari_rawat', 'estimasi_billing', 'tanggal_masuk',
 ]);
@@ -102,6 +103,9 @@ function applyPlaceholders(
   msg = msg.replace(/\{\{kelas\}\}/g, patient.roomType || '-');
   msg = msg.replace(/\{\{dokter\}\}/g, patient.dpjp || '-');
   msg = msg.replace(/\{\{penjamin\}\}/g, patient.payor || '-');
+  msg = msg.replace(/\{\{tanggal_lahir\}\}/g, patient.dob ? formatDate(patient.dob) : '-');
+  msg = msg.replace(/\{\{email_asuransi\}\}/g, patient.emailAsuransi || '-');
+  msg = msg.replace(/\{\{no_kartu_asuransi\}\}/g, patient.noKartuAsuransi || '-');
   msg = msg.replace(
     /\{\{diagnosa\}\}/g,
     patient.diagnosakUtama || patient.diagnosaMasuk || patient.diagnosaTambahan || '-',
@@ -127,6 +131,7 @@ function labelForPlaceholder(key: string): string {
     deposit: 'Deposit (Rp)',
     sisa_deposit: 'Sisa Deposit (Rp)',
     kekurangan: 'Kekurangan (Rp)',
+    permintaan: 'Permintaan Tindakan Medis',
     nama_penanggung_jawab: 'Nama Penanggung Jawab',
     daftar_obat: 'Daftar Obat & Estimasi',
     daftar_periksa: 'Daftar Pemeriksaan & Estimasi',
@@ -834,6 +839,10 @@ function NotifikasiBillingTab() {
                 ['{{nama_pasien}}', 'Nama Pasien'],
                 ['{{no_rm}}', 'No. RM'],
                 ['{{penjamin}}', 'Penjamin'],
+                ['{{tanggal_lahir}}', 'Tanggal Lahir'],
+                ['{{email_asuransi}}', 'Email Asuransi'],
+                ['{{no_kartu_asuransi}}', 'No. Kartu Asuransi'],
+                ['{{permintaan}}', 'Permintaan Tindakan'],
                 ['{{hari_rawat}}', 'Hari Rawat'],
                 ['{{estimasi_billing}}', 'Estimasi Billing'],
                 ['{{tanggal_masuk}}', 'Tanggal Masuk'],
@@ -1033,6 +1042,26 @@ function PesanKasirTab() {
     } catch (error) {
       toast.error(`WhatsApp gagal dikirim: ${error instanceof Error ? error.message : 'Terjadi kesalahan.'}`);
     }
+  };
+
+  const openInsuranceEmail = () => {
+    if (!selectedPatient || !message) return;
+    const recipient = selectedPatient.emailAsuransi?.trim() || '';
+    const cardNumber = selectedPatient.noKartuAsuransi?.trim() || '';
+    if (!recipient) {
+      toast.error('Email asuransi belum diisi di data pasien.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      toast.error('Format email asuransi belum valid.');
+      return;
+    }
+    if (!cardNumber) {
+      toast.error('No kartu asuransi belum diisi di data pasien.');
+      return;
+    }
+    const subject = `${selectedPatient.namaPasien} // ${cardNumber} // Konfirmasi Tindakan Medis`;
+    window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
   };
 
   const startHpEdit = () => {
@@ -1414,11 +1443,34 @@ function PesanKasirTab() {
                   <MessageCircle className="w-3.5 h-3.5" />
                   {selectedPatient.noHpPJ ? 'Kirim WhatsApp' : 'No HP belum diisi'}
                 </Button>
+                {selectedTemplate.kategori === 'Kirim KTM' && (
+                  <Button
+                    onClick={openInsuranceEmail}
+                    disabled={!message || !allFieldsFilled || !selectedPatient.emailAsuransi || !selectedPatient.noKartuAsuransi}
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 min-w-[8rem] gap-1.5 text-xs border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/30"
+                    title={
+                      !selectedPatient.emailAsuransi
+                        ? 'Isi email asuransi terlebih dahulu'
+                        : !selectedPatient.noKartuAsuransi
+                          ? 'Isi no kartu asuransi terlebih dahulu'
+                          : 'Buka aplikasi email dengan penerima, subjek, dan pesan KTM'
+                    }
+                  >
+                    <Mail className="w-3.5 h-3.5" /> Kirim KTM
+                  </Button>
+                )}
               </div>
 
               {!selectedPatient.noHpPJ && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
                   Tambahkan No HP Penanggung Jawab di kartu pasien di atas agar bisa membuat QR atau kirim WhatsApp langsung.
+                </p>
+              )}
+              {selectedTemplate.kategori === 'Kirim KTM' && (!selectedPatient.emailAsuransi || !selectedPatient.noKartuAsuransi) && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
+                  Isi email asuransi dan No. Kartu Asuransi pada data pasien untuk mengaktifkan Kirim KTM.
                 </p>
               )}
               <p className="text-[11px] text-muted-foreground">

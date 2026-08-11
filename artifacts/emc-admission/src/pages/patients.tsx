@@ -58,6 +58,8 @@ const EMPTY_PATIENT_FORM = {
   agama: '',
   diagnosaMasuk: '',
   alertVIP: '',
+  emailAsuransi: '',
+  noKartuAsuransi: '',
 };
 
 function getParsedWardRoom(patient: Patient): ParsedWardRoom | null {
@@ -190,6 +192,9 @@ export default function Patients() {
   // No HP Penanggung Jawab
   const [noHpPJ, setNoHpPJ] = useState('');
   const [savingHp, setSavingHp] = useState(false);
+  const [emailAsuransi, setEmailAsuransi] = useState('');
+  const [noKartuAsuransi, setNoKartuAsuransi] = useState('');
+  const [savingInsurance, setSavingInsurance] = useState(false);
 
   // Detail tab
   const [detailTab, setDetailTab] = useState<'info' | 'operan' | 'estimasi'>('info');
@@ -414,10 +419,43 @@ export default function Patients() {
     }
   };
 
+  const handleSaveInsurance = async () => {
+    if (!selectedPatient) return;
+    const email = emailAsuransi.trim();
+    const cardNumber = noKartuAsuransi.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Format email asuransi belum valid.');
+      return;
+    }
+    setSavingInsurance(true);
+    try {
+      const db = await getDB();
+      const updated = {
+        ...selectedPatient,
+        emailAsuransi: email,
+        noKartuAsuransi: cardNumber,
+        updatedAt: Date.now(),
+      };
+      await db.put('patients', updated);
+      setSelectedPatient(updated);
+      setPatients(previous => previous.map(patient => (
+        patient.noRM === updated.noRM ? updated : patient
+      )));
+      await triggerAutoBackup();
+      toast.success('Email dan nomor kartu asuransi berhasil disimpan.');
+    } catch {
+      toast.error('Gagal menyimpan data asuransi.');
+    } finally {
+      setSavingInsurance(false);
+    }
+  };
+
   // ── Open detail ─────────────────────────────────────────────────────────────
   const openDetail = (patient: Patient) => {
     setSelectedPatient(patient);
     setNoHpPJ(patient.noHpPJ || '');
+    setEmailAsuransi(patient.emailAsuransi || '');
+    setNoKartuAsuransi(patient.noKartuAsuransi || '');
     setDetailTab('info');
     setIsDetailOpen(true);
     setIsLoadingPatientDetail(true);
@@ -426,6 +464,8 @@ export default function Patients() {
       .then(bundle => {
         setSelectedPatient(bundle.patient);
         setNoHpPJ(bundle.patient.noHpPJ || '');
+        setEmailAsuransi(bundle.patient.emailAsuransi || '');
+        setNoKartuAsuransi(bundle.patient.noKartuAsuransi || '');
         setPendings(previous => [
           ...previous.filter(item => !patientIdentityMatches(patient, item)),
           ...bundle.pendings,
@@ -671,6 +711,10 @@ export default function Patients() {
     setAddPatientError('');
     if (!addPatientForm.noRM.trim()) { setAddPatientError('No RM wajib diisi.'); return; }
     if (!addPatientForm.namaPasien.trim()) { setAddPatientError('Nama pasien wajib diisi.'); return; }
+    if (addPatientForm.emailAsuransi.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addPatientForm.emailAsuransi.trim())) {
+      setAddPatientError('Format email asuransi belum valid.');
+      return;
+    }
     setSavingPatient(true);
     try {
       const db = await getDB();
@@ -701,6 +745,8 @@ export default function Patients() {
         diagnosakUtama: '',
         diagnosaTambahan: '',
         alertVIP: addPatientForm.alertVIP.trim(),
+        emailAsuransi: addPatientForm.emailAsuransi.trim(),
+        noKartuAsuransi: addPatientForm.noKartuAsuransi.trim(),
         status: 'aktif',
         sumberData: 'manual',
         bookmarked: false,
@@ -1044,7 +1090,7 @@ export default function Patients() {
                     <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
                       <MapPin className="h-3 w-3" /> Lokasi
                     </div>
-                     <p className="truncate text-xs font-bold text-foreground" title={getPatientRoomLabel(patient)}>{getPatientRoomLabel(patient)}</p>
+                    <p className="truncate text-xs font-bold text-foreground" title={getPatientRoomLabel(patient)}>{getPatientRoomLabel(patient)}</p>
                   </div>
                   <div className="min-w-0 rounded-xl bg-muted/60 px-3 py-2.5">
                     <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1067,7 +1113,28 @@ export default function Patients() {
                     <p className="truncate text-xs font-bold text-blue-800 dark:text-blue-200">{patient.payor || 'Belum diisi'}</p>
                     <p className="mt-0.5 truncate text-[11px] text-blue-700/70 dark:text-blue-300/70">{patient.statusBPJS || 'Status belum diisi'}</p>
                   </div>
-                </div>
+                 </div>
+
+                 <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                   <div className="min-w-0 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 dark:border-blue-900/50 dark:bg-blue-950/20">
+                     <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                       <Mail className="h-3 w-3" /> Email Asuransi
+                     </div>
+                     {patient.emailAsuransi ? (
+                       <p className="truncate text-xs font-bold text-blue-900 dark:text-blue-200" title={patient.emailAsuransi}>{patient.emailAsuransi}</p>
+                     ) : (
+                       <p className="text-xs font-medium text-muted-foreground">Belum diisi</p>
+                     )}
+                   </div>
+                   <div className="min-w-0 rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2.5 dark:border-violet-900/50 dark:bg-violet-950/20">
+                     <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+                       <CreditCard className="h-3 w-3" /> No. Kartu Asuransi
+                     </div>
+                     <p className={`truncate text-xs font-bold ${patient.noKartuAsuransi ? 'text-violet-900 dark:text-violet-200' : 'text-muted-foreground'}`} title={patient.noKartuAsuransi || undefined}>
+                       {patient.noKartuAsuransi || 'Belum diisi'}
+                     </p>
+                   </div>
+                 </div>
 
                 {diagnosis && (
                    <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/[0.035] px-3 py-2.5">
@@ -1291,6 +1358,47 @@ export default function Patients() {
                     ))}
                   </CardContent>
                 </Card>
+
+                 <Card className="shadow-none border-blue-200 bg-blue-50/30 dark:border-blue-900/50 dark:bg-blue-950/10">
+                   <CardHeader className="py-2.5 px-4 bg-blue-50/80 border-b border-blue-200 rounded-t-lg dark:bg-blue-950/30 dark:border-blue-900/50">
+                     <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                       <Mail className="w-4 h-4 text-blue-600 dark:text-blue-300" /> Data Asuransi
+                     </CardTitle>
+                   </CardHeader>
+                   <CardContent className="p-4 space-y-3">
+                     <p className="text-xs text-muted-foreground">Digunakan untuk pengiriman KTM melalui aplikasi email.</p>
+                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                       <div className="space-y-1.5">
+                         <label className="text-xs font-semibold">Email Asuransi</label>
+                         <Input
+                           type="email"
+                           value={emailAsuransi}
+                           onChange={e => setEmailAsuransi(e.target.value)}
+                           placeholder="contoh@asuransi.co.id"
+                           className="h-9 text-sm"
+                         />
+                       </div>
+                       <div className="space-y-1.5">
+                         <label className="text-xs font-semibold">No. Kartu Asuransi</label>
+                         <Input
+                           value={noKartuAsuransi}
+                           onChange={e => setNoKartuAsuransi(e.target.value)}
+                           placeholder="Nomor kartu peserta"
+                           className="h-9 text-sm"
+                         />
+                       </div>
+                     </div>
+                     <Button
+                       size="sm"
+                       onClick={handleSaveInsurance}
+                       disabled={savingInsurance}
+                       className="gap-1.5 h-9"
+                     >
+                       <Save className="w-3.5 h-3.5" />
+                       {savingInsurance ? 'Menyimpan...' : 'Simpan Data Asuransi'}
+                     </Button>
+                   </CardContent>
+                 </Card>
 
                 <Card className="shadow-none border-border">
                   <CardHeader className="py-2.5 px-4 bg-muted/40 border-b border-border rounded-t-lg">
@@ -1748,6 +1856,26 @@ export default function Patients() {
                 onChange={e => setAddPatientForm(f => ({ ...f, diagnosaMasuk: e.target.value }))}
                 placeholder="Diagnosa masuk pasien"
               />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-sm font-semibold">Email Asuransi</label>
+                <Input
+                  type="email"
+                  value={addPatientForm.emailAsuransi}
+                  onChange={e => setAddPatientForm(f => ({ ...f, emailAsuransi: e.target.value }))}
+                  placeholder="contoh@asuransi.co.id"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-semibold">No. Kartu Asuransi</label>
+                <Input
+                  value={addPatientForm.noKartuAsuransi}
+                  onChange={e => setAddPatientForm(f => ({ ...f, noKartuAsuransi: e.target.value }))}
+                  placeholder="Nomor kartu peserta"
+                />
+              </div>
             </div>
 
             <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-xs text-amber-700 dark:text-amber-400">
