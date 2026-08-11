@@ -1460,14 +1460,14 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* ── Legacy Excel (backward compat) ─────────────────────────── */}
+          {/* ── Excel portable snapshot ────────────────────────────────── */}
           <Card className="shadow-none bg-muted/10 border-dashed">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4" /> Backup Legacy (.xlsx)
+                <FileSpreadsheet className="w-4 h-4" /> Backup Lengkap (.xlsx)
               </CardTitle>
               <CardDescription className="text-xs">
-                Format lama. Gunakan format JSON atau Cloud untuk backup terbaru. Disediakan untuk kompatibilitas mundur.
+                Snapshot lengkap untuk memindahkan operan, pasien, transaksi, konfigurasi, dan seluruh master antar perangkat.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-3 items-center">
@@ -2042,7 +2042,7 @@ export default function SettingsPage() {
               <div className="flex items-start gap-2">
                 <PackageOpen className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <p className="text-sm text-amber-800 dark:text-amber-300">
-                  <strong>Master Tarif dan Master Item tidak disertakan</strong> dalam file backup untuk menjaga ukuran file tetap kecil.
+                    <strong>Backup Excel terbaru menyertakan seluruh master</strong>, termasuk Master Tarif dan Master Item.
                   Silakan upload kembali data berikut:
                 </p>
               </div>

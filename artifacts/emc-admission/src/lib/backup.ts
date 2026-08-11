@@ -47,6 +47,10 @@ export interface SmartRestorePlan {
   sourceName: string;
   backupDate: string | null;
   backupVersion: string | null;
+  /** True for the new Excel format, which is a complete local snapshot. */
+  completeSnapshot?: boolean;
+  /** Stores present in a complete snapshot, including intentionally empty stores. */
+  snapshotStoreNames?: string[];
   warnings: string[];
   summary: Omit<RestoreStoreSummary, 'store' | 'incoming'> & { incoming: number };
   stores: RestoreStoreSummary[];
@@ -113,6 +117,63 @@ const restoreKey = (store: string, row: any): string => {
   return value === undefined || value === null || String(value).trim() === '' ? '' : String(value);
 };
 
+const INTERNAL_EXCEL_STORES = new Set(['restorePoints', 'syncOutbox']);
+const EXCEL_SNAPSHOT_MARKER = 'full-snapshot-v2';
+
+/**
+ * Excel has no native representation for nested objects and arrays. Keep the
+ * sheet readable, but round-trip every nested value instead of silently
+ * dropping it or converting it to "[object Object]".
+ */
+const serializeExcelRow = (row: any): Record<string, any> => {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  return Object.fromEntries(
+    Object.entries(row)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [
+        key,
+        value !== null && typeof value === 'object' ? JSON.stringify(value) : value,
+      ]),
+  );
+};
+
+const deserializeExcelRow = (row: any): any => {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  return Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      if (typeof value !== 'string') return [key, value];
+      const trimmed = value.trim();
+      if ((trimmed.startsWith('{') && trimmed.endsWith('}'))
+        || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        try {
+          return [key, JSON.parse(trimmed)];
+        } catch {
+          // Keep the original text when it was just user-entered text that
+          // happened to look like JSON.
+        }
+      }
+      return [key, value];
+    }),
+  );
+};
+
+const createExcelSheetNames = (stores: string[]): Record<string, string> => {
+  const used = new Set<string>(['AppInfo']);
+  const result: Record<string, string> = {};
+  for (const store of stores) {
+    const base = store.replace(/[\[\]*:/?\\\/]/g, '_').slice(0, 31) || 'Store';
+    let sheet = base;
+    let suffix = 2;
+    while (used.has(sheet)) {
+      const suffixText = `_${suffix++}`;
+      sheet = `${base.slice(0, 31 - suffixText.length)}${suffixText}`;
+    }
+    used.add(sheet);
+    result[store] = sheet;
+  }
+  return result;
+};
+
 const requiredFieldMissing = (store: string, row: any): boolean => {
   if (!row || typeof row !== 'object') return true;
   if (store === 'users') return !String(row.username ?? '').trim() || !String(row.passwordHash ?? '').trim();
@@ -134,6 +195,7 @@ const parseBackupJsonFile = async (file: File): Promise<{
   database: Record<string, any[]>;
   backupDate: string | null;
   backupVersion: string | null;
+  completeSnapshot: boolean;
   warnings: string[];
 }> => {
   let payload: any;
@@ -152,6 +214,7 @@ const parseBackupJsonFile = async (file: File): Promise<{
     database: payload.database,
     backupDate: payload.backupDate ?? null,
     backupVersion: payload.version ?? null,
+    completeSnapshot: false,
     warnings: Array.isArray(payload.database.__localStorage)
       ? ['Data localStorage tidak di-merge untuk menjaga session dan identitas perangkat.']
       : [],
@@ -162,6 +225,7 @@ const parseBackupExcelFile = async (file: File): Promise<{
   database: Record<string, any[]>;
   backupDate: string | null;
   backupVersion: string | null;
+  completeSnapshot: boolean;
   warnings: string[];
 }> => {
   const workbook = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
@@ -175,17 +239,30 @@ const parseBackupExcelFile = async (file: File): Promise<{
     throw new Error('File backup tidak valid: checksum tidak cocok.');
   }
   const database: Record<string, any[]> = {};
+  const storeSheetEntries = appInfo
+    .filter(row => typeof row?.key === 'string' && row.key.startsWith('StoreSheet:'))
+    .map(row => [row.key.slice('StoreSheet:'.length), String(row.value ?? '')] as const)
+    .filter(([, sheet]) => workbook.SheetNames.includes(sheet));
+  const completeSnapshot = valueOf('BackupScope') === EXCEL_SNAPSHOT_MARKER;
   const read = (sheet: string, store: string, transform?: (row: any) => any) => {
     if (!workbook.SheetNames.includes(sheet)) return;
-    database[store] = XLSX.utils.sheet_to_json<any>(workbook.Sheets[sheet])
+    database[store] = XLSX.utils.sheet_to_json<any>(workbook.Sheets[sheet], { defval: null })
+      .map(deserializeExcelRow)
       .map(row => transform ? transform(row) : row);
   };
+  // New full snapshots carry an explicit store-to-sheet map. This is needed
+  // for IndexedDB stores whose names exceed Excel's 31-character sheet limit.
+  for (const [store, sheet] of storeSheetEntries) read(sheet, store);
   read('Settings', 'settings');
   read('Users', 'users');
-  database.patients = [];
+  // Legacy Excel files used these names. The new format also reads them when
+  // present, so tariff data is not lost during a backward-compatible restore.
+  read('MasterTarifs', 'masterTarifs');
+  read('MasterTarifItems', 'masterTarifItems');
+  if (!database.patients) database.patients = [];
   for (const sheet of ['PatientsAktif', 'PatientsPulang', 'PatientsPulangPending']) {
     if (workbook.SheetNames.includes(sheet)) {
-      database.patients.push(...XLSX.utils.sheet_to_json<any>(workbook.Sheets[sheet]));
+      database.patients.push(...XLSX.utils.sheet_to_json<any>(workbook.Sheets[sheet], { defval: null }).map(deserializeExcelRow));
     }
   }
   read('Episodes', 'episodes');
@@ -207,7 +284,7 @@ const parseBackupExcelFile = async (file: File): Promise<{
   read('MasterEstimasiMappings', 'masterEstimasiMappings');
   read('MasterEstimasiMeta', 'masterEstimasiMeta');
   const warnings: string[] = [];
-  if (!workbook.SheetNames.includes('MasterTarifs')) {
+  if (!completeSnapshot && !workbook.SheetNames.includes('MasterTarifs')) {
     warnings.push('Sheet MasterTarifs tidak ada; Master Tarif tidak dianalisis dari file ini.');
   }
   if (!workbook.SheetNames.includes('PatientsAktif') && !workbook.SheetNames.includes('PatientsPulang')) {
@@ -217,6 +294,7 @@ const parseBackupExcelFile = async (file: File): Promise<{
     database,
     backupDate: valueOf('BackupDate'),
     backupVersion: valueOf('Version'),
+    completeSnapshot,
     warnings,
   };
 };
@@ -230,6 +308,10 @@ export const analyzeRestoreFile = async (file: File): Promise<SmartRestorePlan> 
     sourceName: file.name,
     backupDate: parsed.backupDate,
     backupVersion: parsed.backupVersion,
+    completeSnapshot: parsed.completeSnapshot,
+    snapshotStoreNames: parsed.completeSnapshot
+      ? Object.keys(parsed.database).filter(store => !INTERNAL_EXCEL_STORES.has(store))
+      : undefined,
     warnings: [...parsed.warnings],
     summary: emptyRestoreSummary(),
     stores: [],
@@ -278,7 +360,7 @@ export const analyzeRestoreFile = async (file: File): Promise<SmartRestorePlan> 
         classification = 'conflict';
       }
       summary[classification] += 1;
-      if (classification === 'new' || classification === 'updated') {
+      if (parsed.completeSnapshot || classification === 'new' || classification === 'updated') {
         (plan.safeUpdates[store] ??= []).push(row);
       }
     }
@@ -298,11 +380,15 @@ export const applySmartRestore = async (plan: SmartRestorePlan): Promise<SmartRe
   await createRestorePoint('Auto Backup Before Restore');
   let created = 0;
   let updated = 0;
-  for (const [store, rows] of Object.entries(plan.safeUpdates)) {
-    if (!rows.length) continue;
+  const storesToApply = plan.completeSnapshot
+    ? (plan.snapshotStoreNames ?? Object.keys(plan.safeUpdates))
+    : Object.keys(plan.safeUpdates);
+  for (const store of storesToApply) {
+    const rows = plan.safeUpdates[store] ?? [];
     const db = await getDB();
     const existing = new Map((await db.getAll(store as any)).map(row => [restoreKey(store, row), row]));
     const tx = db.transaction(store as any, 'readwrite');
+    if (plan.completeSnapshot) await tx.objectStore(store as any).clear();
     for (const row of rows) {
       if (existing.has(restoreKey(store, row))) updated += 1;
       else created += 1;
@@ -322,129 +408,48 @@ export const applySmartRestore = async (plan: SmartRestorePlan): Promise<SmartRe
 };
 
 // ── Backup (Excel / .xlsx) ─────────────────────────────────────────────────────
-// Master Tarif dan Master Item TIDAK disertakan untuk menjaga ukuran file kecil.
+// Excel is a portable, human-readable representation of the same complete
+// application snapshot used by JSON/Cloud backup. Internal queues and restore
+// points remain device-local and are intentionally not exported.
 
 export const backupData = async () => {
+  const database = await exportAllStores();
   const db = await getDB();
-
-  // Ambil semua store yang dibackup secara paralel (tanpa masterTarifs & masterTarifItems)
-  const [
-    users, patients, episodes, pendings,
-    justInfos, operanShifts, importLogs, activityLogs,
-    settings, estimasiBiaya, masterTemplateTindakan, estimasiTindakan, syncLogs,
-    checklistMasters, checklistEpisodes, checklistHistory,
-    masterEstimasiTindakan, masterEstimasiTarif, masterEstimasiKategori,
-    masterEstimasiMappings, masterEstimasiMeta,
-  ] = await Promise.all([
-    db.getAll('users'),
-    db.getAll('patients'),
-    db.getAll('episodes'),
-    db.getAll('pendings'),
-    db.getAll('justInfos'),
-    db.getAll('operanShifts'),
-    db.getAll('importLogs'),
-    db.getAll('activityLogs'),
-    db.getAll('settings'),
-    db.getAll('estimasiBiaya'),
-    db.getAll('masterTemplateTindakan'),
-    db.getAll('estimasiTindakan'),
-    db.getAll('syncLogs'),
-    db.getAll('checklistMasters'),
-    db.getAll('checklistEpisodes'),
-    db.getAll('checklistHistory'),
-    db.getAll('masterEstimasiTindakan'),
-    db.getAll('masterEstimasiTarif'),
-    db.getAll('masterEstimasiKategori'),
-    db.getAll('masterEstimasiMappings'),
-    db.getAll('masterEstimasiMeta'),
-  ]);
-
+  // Cloud/JSON intentionally omit Outlook emails, but an Excel transfer
+  // between workstations must preserve every user-visible local store.
+  for (const store of Array.from(db.objectStoreNames)) {
+    if (INTERNAL_EXCEL_STORES.has(store) || store === 'outlookEmails') {
+      if (store === 'outlookEmails') database[store] = await db.getAll(store as any);
+      continue;
+    }
+    if (!Array.isArray(database[store])) database[store] = await db.getAll(store as any);
+  }
+  const stores = Object.keys(database).filter(
+    store => store !== '__localStorage' && !INTERNAL_EXCEL_STORES.has(store),
+  );
+  const sheetNames = createExcelSheetNames(stores);
   const workbook = XLSX.utils.book_new();
 
-  // ── AppInfo sheet (checksum + metadata) ────────────────────────────────────
+  // ── AppInfo sheet (checksum, metadata, and lossless store map) ─────────────
   const appInfo = [
     { key: 'AppName',    value: 'IP Admission Workspace' },
-    { key: 'Version',    value: '5.0.0' },
+    { key: 'Version',    value: '6.0.0' },
     { key: 'BackupDate', value: new Date().toISOString() },
     { key: 'Checksum',   value: 'IPAW_VALID' },
-    { key: 'Note',       value: 'MasterTarif dan MasterItem tidak disertakan untuk menjaga ukuran file kecil' },
+    { key: 'BackupScope', value: EXCEL_SNAPSHOT_MARKER },
+    { key: 'Note',       value: 'Snapshot lengkap data aplikasi; antrean sinkronisasi dan restore point tetap lokal.' },
+    ...stores.map(store => ({ key: `StoreSheet:${store}`, value: sheetNames[store] })),
   ];
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(appInfo), 'AppInfo');
 
-  // ── Core stores ────────────────────────────────────────────────────────────
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(settings),     'Settings');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(users),         'Users');
-
-  // Patients split by status
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(
-    patients.filter(p => p.status === 'aktif')),          'PatientsAktif');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(
-    patients.filter(p => p.status === 'pulang')),         'PatientsPulang');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(
-    patients.filter(p => p.status === 'pulang_pending')), 'PatientsPulangPending');
-
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(episodes),      'Episodes');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(pendings.map(p => ({
-    ...p,
-    komentar:         JSON.stringify(p.komentar         ?? []),
-    auditLog:         JSON.stringify(p.auditLog         ?? []),
-  }))),                                                                            'Pendings');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(justInfos),     'JustInfos');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(operanShifts.map(o => ({
-    ...o,
-    ringkasanPending: JSON.stringify(o.ringkasanPending ?? []),
-  }))),                                                                            'OperanShifts');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(importLogs.map(l => ({
-    ...l,
-    errors: JSON.stringify(l.errors ?? []),
-  }))),                                                                            'ImportLogs');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(activityLogs),  'ActivityLogs');
-
-  // ── Estimasi Biaya ─────────────────────────────────────────────────────────
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(estimasiBiaya.map(e => ({
-    ...e,
-    items:           JSON.stringify(e.items ?? []),
-    obatDetailItems: JSON.stringify(e.obatDetailItems ?? []),
-  }))),                                                                            'EstimasiBiaya');
-
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterTemplateTindakan.map(t => ({
-    ...t,
-    items: JSON.stringify(t.items ?? []),
-  }))),                                                                            'MasterTemplateTindakan');
-
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(estimasiTindakan.map(e => ({
-    ...e,
-    items: JSON.stringify(e.items ?? []),
-  }))),                                                                            'EstimasiTindakan');
-
-  // ── Sync Logs ──────────────────────────────────────────────────────────────
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(syncLogs),      'SyncLogs');
-
-  // ── Checklist Pasien ───────────────────────────────────────────────────────
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(checklistMasters.map(item => ({
-    ...item,
-    pilihan: JSON.stringify(item.pilihan ?? []),
-    kondisi: JSON.stringify(item.kondisi ?? null),
-  }))), 'ChecklistMasters');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(checklistEpisodes.map(item => ({
-    ...item,
-    answers: JSON.stringify(item.answers ?? {}),
-  }))), 'ChecklistEpisodes');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(checklistHistory.map(item => ({
-    ...item,
-    answers: JSON.stringify(item.answers ?? {}),
-  }))), 'ChecklistHistory');
-
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterEstimasiTindakan), 'MasterEstimasiTindakan');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterEstimasiTarif.map(item => ({
-    ...item,
-    harga: JSON.stringify(item.harga ?? {}),
-  }))), 'MasterEstimasiTarif');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterEstimasiKategori), 'MasterEstimasiKategori');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterEstimasiMappings), 'MasterEstimasiMappings');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(masterEstimasiMeta), 'MasterEstimasiMeta');
-
-  // Master Tarif TIDAK disertakan (MasterTarifs & MasterTarifItems dikecualikan)
+  for (const store of stores) {
+    const rows = database[store].map(serializeExcelRow);
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.json_to_sheet(rows),
+      sheetNames[store],
+    );
+  }
 
   const filename = `IPAW_Backup_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
   XLSX.writeFile(workbook, filename);
