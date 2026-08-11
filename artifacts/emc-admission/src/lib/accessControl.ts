@@ -18,6 +18,8 @@ export const OFFICER_ALLOWED_PATHS = new Set([
   '/pasien-rencana-tindakan',
   '/pending',
   '/kasir',
+  '/kasir/notifikasi-billing',
+  '/kasir/ktm',
   '/billing-checker',
   '/igd-ward',
   '/estimasi-biaya-tindakan',

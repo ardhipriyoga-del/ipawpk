@@ -157,6 +157,12 @@ function AppRouter() {
       <Route path="/kasir">
         <ProtectedRoute path="/kasir"><KasirPage /></ProtectedRoute>
       </Route>
+      <Route path="/kasir/notifikasi-billing">
+        <ProtectedRoute path="/kasir/notifikasi-billing"><KasirPage section="notifikasi" /></ProtectedRoute>
+      </Route>
+      <Route path="/kasir/ktm">
+        <ProtectedRoute path="/kasir/ktm"><KasirPage section="ktm" /></ProtectedRoute>
+      </Route>
       <Route path="/download">
         <ProtectedRoute path="/download"><DownloadPage /></ProtectedRoute>
       </Route>

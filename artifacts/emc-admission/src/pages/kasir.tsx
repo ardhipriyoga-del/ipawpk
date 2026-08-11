@@ -933,7 +933,9 @@ function NotifikasiBillingTab() {
 }
 
 // ── Pesan Kasir Tab — dynamic templates from DB ───────────────────────────────
-function PesanKasirTab() {
+type KasirSection = 'pesan' | 'notifikasi' | 'ktm';
+
+function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
 
@@ -968,9 +970,13 @@ function PesanKasirTab() {
     setPatients(allPatients.filter(p => p.status === 'aktif' || p.status === 'pulang_pending'));
 
     const allTpls = await db.getAll('kasirTemplates');
-    setTemplates(allTpls.filter(t => t.aktif).sort((a, b) => a.urutan - b.urutan));
+    setTemplates(
+      allTpls
+        .filter(t => t.aktif && (section === 'ktm' ? t.kategori === 'Kirim KTM' : t.kategori !== 'Kirim KTM'))
+        .sort((a, b) => a.urutan - b.urutan),
+    );
     setLoadingTemplates(false);
-  }, []);
+  }, [section]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -1443,7 +1449,7 @@ function PesanKasirTab() {
                   <MessageCircle className="w-3.5 h-3.5" />
                   {selectedPatient.noHpPJ ? 'Kirim WhatsApp' : 'No HP belum diisi'}
                 </Button>
-                {selectedTemplate.kategori === 'Kirim KTM' && (
+                {section === 'ktm' && selectedTemplate.kategori === 'Kirim KTM' && (
                   <Button
                     onClick={openInsuranceEmail}
                     disabled={!message || !allFieldsFilled || !selectedPatient.emailAsuransi || !selectedPatient.noKartuAsuransi}
@@ -1468,7 +1474,7 @@ function PesanKasirTab() {
                   Tambahkan No HP Penanggung Jawab di kartu pasien di atas agar bisa membuat QR atau kirim WhatsApp langsung.
                 </p>
               )}
-              {selectedTemplate.kategori === 'Kirim KTM' && (!selectedPatient.emailAsuransi || !selectedPatient.noKartuAsuransi) && (
+              {section === 'ktm' && (!selectedPatient.emailAsuransi || !selectedPatient.noKartuAsuransi) && (
                 <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
                   Isi email asuransi dan No. Kartu Asuransi pada data pasien untuk mengaktifkan Kirim KTM.
                 </p>
@@ -1521,45 +1527,29 @@ function PesanKasirTab() {
 }
 
 // ── Page component ────────────────────────────────────────────────────────────
-export default function KasirPage() {
-  const [activeTab, setActiveTab] = useState<'pesan' | 'notifikasi'>('pesan');
+export default function KasirPage({ section = 'pesan' }: { section?: KasirSection }) {
+  const title = section === 'ktm'
+    ? 'Kirim KTM'
+    : section === 'notifikasi'
+      ? 'Notifikasi Billing Sementara'
+      : 'Pesan Kasir';
+  const description = section === 'ktm'
+    ? 'Buat dan kirim konfirmasi tindakan medis ke email asuransi pasien.'
+    : section === 'notifikasi'
+      ? 'Kelola notifikasi billing sementara untuk pasien rawat inap.'
+      : 'Generate pesan konfirmasi WhatsApp untuk penanggung jawab pasien.';
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Pesan Kasir</h1>
-        <p className="text-muted-foreground mt-1">Generate pesan konfirmasi WhatsApp untuk penanggung jawab pasien.</p>
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+        <p className="text-muted-foreground mt-1">{description}</p>
       </div>
 
-      {/* Tab navigation */}
-      <div className="flex gap-1 bg-muted p-1 rounded-xl w-fit">
-        <button
-          onClick={() => setActiveTab('pesan')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-            activeTab === 'pesan'
-              ? 'bg-background shadow text-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <MessageCircle className="w-4 h-4" />
-          Pesan Kasir
-        </button>
-        <button
-          onClick={() => setActiveTab('notifikasi')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-            activeTab === 'notifikasi'
-              ? 'bg-background shadow text-foreground'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <BellRing className="w-4 h-4" />
-          Notifikasi Billing Sementara
-        </button>
-      </div>
-
-      {/* Tab content */}
-      {activeTab === 'pesan' ? <PesanKasirTab /> : <NotifikasiBillingTab />}
+      {section === 'notifikasi'
+        ? <NotifikasiBillingTab />
+        : <PesanKasirTab section={section} />}
     </div>
   );
 }
