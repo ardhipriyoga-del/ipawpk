@@ -1,10 +1,16 @@
-import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import {
+  Router,
+  type IRouter,
+  type NextFunction,
+  type Request,
+  type Response as ExpressResponse,
+} from "express";
 import { ReplitConnectors } from "@replit/connectors-sdk";
 
 const router: IRouter = Router();
 const connectors = new ReplitConnectors();
 
-function requireReadRole(req: Request, res: Response, next: NextFunction) {
+function requireReadRole(req: Request, res: ExpressResponse, next: NextFunction) {
   const role = String(req.header("x-ipaw-role") ?? "").toLowerCase();
   if (!["superuser", "officer"].includes(role)) {
     res.status(403).json({
@@ -28,7 +34,7 @@ function graphPath(path: string): string {
   return path.startsWith("/v1.0/") ? path : `/v1.0${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-async function graphGet<T>(path: string): Promise<{ response: Response; data: T }> {
+async function graphGet<T>(path: string): Promise<{ response: globalThis.Response; data: T }> {
   const response = await connectors.proxy("outlook", graphPath(path), {
     method: "GET",
     headers: { Accept: "application/json" },

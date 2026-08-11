@@ -30,6 +30,7 @@ import { getPatientDisplayName, patientIdentityMatches } from '../lib/patientIde
 import { loadPatientDataBundle } from '../lib/dataRepository';
 import { shouldConfirmMissingInpatient } from '../lib/storageMode';
 import { normalizeTrakCareBirthDate } from '../lib/trakcareDate';
+import { getOutlookSettings, syncOutlookEmails } from '../lib/outlook';
 
 const KATEGORI_LIST = [
   'Konfirmasi Billing',
@@ -144,6 +145,9 @@ export default function Patients() {
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
   const [autoSyncInterval, setAutoSyncInterval] = useState<string>('manual');
   const autoSyncRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [outlookSyncInterval, setOutlookSyncInterval] = useState<string>('manual');
+  const outlookSyncRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const outlookSyncInProgressRef = useRef(false);
 
   // Detail modal
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
@@ -226,8 +230,16 @@ export default function Patients() {
     const ts = await getLastSyncTime();
     setLastSyncTime(ts);
     const db = await getDB();
-    const s = await db.get('settings', 'autoSyncInterval');
-    setAutoSyncInterval(s?.value || 'manual');
+    const [syncSetting, outlookSettings] = await Promise.all([
+      db.get('settings', 'autoSyncInterval'),
+      getOutlookSettings(),
+    ]);
+    setAutoSyncInterval(syncSetting?.value || 'manual');
+    setOutlookSyncInterval(
+      outlookSettings.enabled && outlookSettings.emailAddress.trim()
+        ? outlookSettings.syncInterval
+        : 'manual',
+    );
   }, []);
 
   useEffect(() => {
@@ -251,6 +263,41 @@ export default function Patients() {
       if (autoSyncRef.current) clearInterval(autoSyncRef.current);
     };
   }, [autoSyncInterval]);
+
+  // Outlook email monitoring follows the interval saved in Pengaturan. It is
+  // deliberately silent when Microsoft OAuth is unavailable so an unconnected
+  // account does not create repeated error toasts for operational users.
+  useEffect(() => {
+    if (outlookSyncRef.current) {
+      clearInterval(outlookSyncRef.current);
+      outlookSyncRef.current = null;
+    }
+    if (outlookSyncInterval === 'manual') return;
+    const minutes = Number.parseInt(outlookSyncInterval, 10);
+    if (!Number.isFinite(minutes) || minutes <= 0) return;
+
+    const syncInBackground = async () => {
+      if (outlookSyncInProgressRef.current) return;
+      outlookSyncInProgressRef.current = true;
+      try {
+        const db = await getDB();
+        const activePatients = (await db.getAll('patients')).filter(patient => patient.status === 'aktif');
+        await syncOutlookEmails(activePatients);
+        setOutlookEmails(await db.getAll('outlookEmails'));
+      } catch {
+        // The Settings panel remains the place for explicit sync errors.
+      } finally {
+        outlookSyncInProgressRef.current = false;
+      }
+    };
+
+    outlookSyncRef.current = setInterval(() => {
+      void syncInBackground();
+    }, minutes * 60 * 1000);
+    return () => {
+      if (outlookSyncRef.current) clearInterval(outlookSyncRef.current);
+    };
+  }, [outlookSyncInterval]);
 
   // ── Sync TrakCare ───────────────────────────────────────────────────────────
   const handleSync = async (silent = false) => {
