@@ -681,32 +681,34 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setFontSize(8);
     pdf.text('DATA PASIEN', 16, 44);
 
-    const drawField = (label: string, value: string, x: number, y: number, width: number) => {
+    const drawInlineField = (label: string, value: string, x: number, y: number, width: number) => {
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6.2);
+      pdf.setFontSize(6);
       pdf.setTextColor(...muted);
-      pdf.text(label.toUpperCase(), x, y);
+      const labelText = `${label.toUpperCase()}:`;
+      pdf.text(labelText, x, y);
+      const valueX = x + pdf.getTextWidth(labelText) + 2;
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(7.8);
+      pdf.setFontSize(7.3);
       pdf.setTextColor(...ink);
-      const lines = pdf.splitTextToSize(value || '-', width);
-      pdf.text(lines[0] || '-', x, y + 4.2);
+      const lines = pdf.splitTextToSize(value || '-', Math.max(12, width - (valueX - x)));
+      pdf.text(lines[0] || '-', valueX, y);
     };
 
-    drawField('Nama pasien', record.namaPasien, 16, 51, 55);
-    drawField('No. RM', record.noRM, 82, 51, 48);
-    drawField('Episode', record.episodeNo || '-', 144, 51, 50);
-    drawField('Ruangan', record.ruangan || '-', 16, 62, 55);
-    drawField('Penjamin', record.penjamin || '-', 82, 62, 55);
-    drawField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 144, 62, 50);
-    drawField('Tindakan', record.tindakan || '-', 16, 73, 55);
-    drawField('DPJP', record.dokterOperator || '-', 82, 73, 55);
-    drawField('Tanggal', formatDate(record.updatedAt), 144, 73, 50);
+    drawInlineField('Nama pasien', record.namaPasien, 16, 52, 60);
+    drawInlineField('No. RM', record.noRM, 80, 52, 58);
+    drawInlineField('Episode', record.episodeNo || '-', 144, 52, 50);
+    drawInlineField('Ruangan', record.ruangan || '-', 16, 61, 60);
+    drawInlineField('Penjamin', record.penjamin || '-', 80, 61, 58);
+    drawInlineField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 144, 61, 50);
+    drawInlineField('Tindakan', record.tindakan || '-', 16, 70, 60);
+    drawInlineField('DPJP', record.dokterOperator || '-', 80, 70, 58);
+    drawInlineField('Tanggal', formatDate(record.updatedAt), 144, 70, 50);
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(...teal);
-    pdf.text('RINCIAN TINDAKAN', 16, 88);
+    pdf.text('RINCIAN TINDAKAN', 16, 81);
 
     const tableRows = record.items.map((item) => [
       item.namaItem,
@@ -715,7 +717,7 @@ export default function EstimasiBiayaTindakanPage() {
       fmtRp(item.subtotal ?? item.qty * item.harga),
     ]);
     autoTable(pdf, {
-      startY: 92,
+      startY: 85,
       head: [['Rincian item', 'Qty', 'Harga satuan', 'Subtotal']],
       body: tableRows,
       theme: 'plain',
@@ -742,7 +744,7 @@ export default function EstimasiBiayaTindakanPage() {
       margin: { left: 16, right: 16 },
     });
 
-    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 92) + 9;
+    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 85) + 9;
     const ensureSpace = (height: number) => {
       if (y + height > 268) {
         pdf.addPage();
