@@ -656,27 +656,57 @@ export default function EstimasiBiayaTindakanPage() {
   function generatePDF(record: EstimasiRecord, action: 'print' | 'download') {
     const pdf = new jsPDF({ format: 'a4', unit: 'mm' });
     const teal: [number, number, number] = [11, 103, 112];
-    pdf.setTextColor(25, 49, 52);
+    const ink: [number, number, number] = [25, 49, 52];
+    const muted: [number, number, number] = [88, 101, 103];
+    const lightGray: [number, number, number] = [244, 246, 246];
+    const border: [number, number, number] = [197, 210, 210];
+
+    pdf.setDrawColor(...teal);
+    pdf.setLineWidth(0.7);
+    pdf.line(16, 27, 194, 27);
+    pdf.setTextColor(...ink);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
-    pdf.setTextColor(...teal);
-    pdf.text('Konfirmasi Tindakan Media', 16, 20);
-    pdf.setDrawColor(...teal);
-    pdf.line(16, 26, 194, 26);
+    pdf.text('Konfirmasi Tindakan Medis', 16, 15);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.setTextColor(50, 60, 62);
-    pdf.text(`Nomor estimasi: ${record.nomorEstimasi}`, 16, 34);
-    pdf.text(`Tanggal: ${formatDate(record.updatedAt)}`, 16, 40);
-    pdf.text(`Status: ${normalizeStatus(record.status)}`, 16, 46);
-    pdf.text(`No. RM: ${record.noRM}`, 108, 34);
-    pdf.text(`Nama pasien: ${record.namaPasien}`, 108, 40);
-    pdf.text(`Episode: ${record.episodeNo || '-'}`, 108, 46);
-    pdf.text(`Kelas tarif: ${getClassLabel(record.kelasTarif || '-')}`, 16, 52);
-    pdf.text(`Penjamin: ${record.penjamin || '-'}`, 108, 52);
-    pdf.text(`Tindakan: ${record.tindakan || '-'}`, 16, 58);
-    pdf.text(`DPJP: ${record.dokterOperator || '-'}`, 108, 58);
-    pdf.text(`Ruangan: ${record.ruangan || '-'}`, 16, 64);
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(...muted);
+    pdf.text('Rincian tindakan dan perkiraan biaya', 16, 23);
+
+    pdf.setDrawColor(...border);
+    pdf.setLineWidth(0.25);
+    pdf.line(16, 38, 194, 38);
+    pdf.setTextColor(...teal);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.text('DATA PASIEN', 16, 46);
+
+    const drawField = (label: string, value: string, x: number, y: number, width: number) => {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.8);
+      pdf.setTextColor(...muted);
+      pdf.text(label.toUpperCase(), x, y);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(...ink);
+      const lines = pdf.splitTextToSize(value || '-', width);
+      pdf.text(lines[0] || '-', x, y + 5);
+    };
+
+    drawField('Nama pasien', record.namaPasien, 16, 54, 82);
+    drawField('No. RM', record.noRM, 108, 54, 34);
+    drawField('Episode', record.episodeNo || '-', 151, 54, 38);
+    drawField('Ruangan', record.ruangan || '-', 16, 68, 48);
+    drawField('Penjamin', record.penjamin || '-', 72, 68, 50);
+    drawField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 130, 68, 59);
+    drawField('Tindakan', record.tindakan || '-', 16, 81, 82);
+    drawField('DPJP', record.dokterOperator || '-', 108, 81, 52);
+    drawField('Tanggal', formatDate(record.updatedAt), 166, 81, 23);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(...teal);
+    pdf.text('RINCIAN TINDAKAN', 16, 98);
 
     const tableRows = record.items.map((item) => [
       item.namaItem,
@@ -685,61 +715,132 @@ export default function EstimasiBiayaTindakanPage() {
       fmtRp(item.subtotal ?? item.qty * item.harga),
     ]);
     autoTable(pdf, {
-      startY: 72,
+      startY: 102,
       head: [['Rincian item', 'Qty', 'Harga satuan', 'Subtotal']],
       body: tableRows,
-      theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2.5, textColor: [45, 55, 56] },
-      headStyles: { fillColor: teal, textColor: [255, 255, 255], fontStyle: 'bold' },
-      columnStyles: { 0: { cellWidth: 94 }, 1: { halign: 'right', cellWidth: 20 }, 2: { halign: 'right', cellWidth: 32 }, 3: { halign: 'right', cellWidth: 32 } },
+      theme: 'plain',
+      styles: {
+        fontSize: 8.5,
+        cellPadding: { top: 3.5, right: 3, bottom: 3.5, left: 3 },
+        textColor: ink,
+        lineColor: border,
+        lineWidth: 0.2,
+      },
+      headStyles: {
+        fillColor: lightGray,
+        textColor: ink,
+        fontStyle: 'bold',
+        cellPadding: { top: 3.5, right: 3, bottom: 3.5, left: 3 },
+      },
+      alternateRowStyles: { fillColor: [252, 253, 253] },
+      columnStyles: {
+        0: { cellWidth: 94 },
+        1: { halign: 'right', cellWidth: 20 },
+        2: { halign: 'right', cellWidth: 32 },
+        3: { halign: 'right', cellWidth: 32 },
+      },
       margin: { left: 16, right: 16 },
     });
-    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 70) + 8;
+
+    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 102) + 9;
+    const ensureSpace = (height: number) => {
+      if (y + height > 268) {
+        pdf.addPage();
+        y = 22;
+      }
+    };
+
+    ensureSpace(24);
+    pdf.setDrawColor(...border);
+    pdf.setLineWidth(0.45);
+    pdf.line(112, y - 6, 194, y - 6);
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(12);
+    pdf.setFontSize(8);
     pdf.setTextColor(...teal);
-    pdf.text('TOTAL ESTIMASI', 124, y);
-    pdf.text(fmtRp(record.totalEstimasi ?? record.grandTotal), 194, y, { align: 'right' });
-    y += 8;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8);
-    pdf.setTextColor(75, 75, 75);
-    if (record.catatan) {
-      pdf.text(`Catatan: ${record.catatan}`, 16, y);
-      y += 7;
-    }
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Disclaimer', 16, y);
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('Dokumen ini adalah estimasi, bukan tagihan akhir. Biaya aktual dapat berubah', 16, y + 5);
-    pdf.text('sesuai kondisi medis, layanan yang diberikan, dan ketentuan penjamin.', 16, y + 10);
+    pdf.text('TOTAL ESTIMASI', 119, y + 2);
+    pdf.setFontSize(13);
+    pdf.text(fmtRp(record.totalEstimasi ?? record.grandTotal), 189, y + 2, { align: 'right' });
     y += 23;
-    if (y > 245) {
-      pdf.addPage();
-      y = 22;
+
+    if (record.catatan) {
+      const noteLines = pdf.splitTextToSize(record.catatan, 168).slice(0, 6);
+      const noteHeight = Math.max(18, 10 + noteLines.length * 4.5);
+      ensureSpace(noteHeight + 7);
+      pdf.setDrawColor(193, 148, 62);
+      pdf.setLineWidth(1);
+      pdf.line(16, y - 4, 16, y - 4 + noteHeight);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(129, 91, 25);
+      pdf.text('CATATAN', 21, y + 3);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+      pdf.setTextColor(...ink);
+      pdf.text(noteLines, 21, y + 10);
+      y += noteHeight + 8;
     }
-    pdf.setDrawColor(170, 180, 180);
-    pdf.roundedRect(16, y, 178, 45, 2, 2);
+
+    ensureSpace(27);
+    pdf.setDrawColor(...border);
+    pdf.setLineWidth(0.25);
+    pdf.line(16, y - 4, 194, y - 4);
     pdf.setFont('helvetica', 'bold');
-    pdf.setTextColor(25, 49, 52);
-    pdf.text('KONFIRMASI KELUARGA / PENJAMIN', 21, y + 8);
+    pdf.setFontSize(8);
+    pdf.setTextColor(...teal);
+    pdf.text('INFORMASI PENTING', 21, y + 4);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
-    pdf.text('Saya telah menerima penjelasan estimasi biaya tindakan di atas.', 21, y + 15);
-    pdf.text(`[${normalizeStatus(record.status) === 'Disetujui' ? 'X' : ' '}] MENYETUJUI`, 21, y + 22);
-    pdf.text(`[${normalizeStatus(record.status) === 'Tidak Disetujui' ? 'X' : ' '}] TIDAK MENYETUJUI`, 70, y + 22);
-    pdf.text('Nama jelas: ____________________________', 21, y + 28);
-    pdf.text('Hubungan: ______________________________', 21, y + 36);
-    pdf.text('Tanda tangan: ___________________________', 112, y + 28);
-    pdf.text('Tanggal: ________________________________', 112, y + 36);
-    pdf.setFontSize(7);
-    pdf.setTextColor(100, 100, 100);
-    pdf.text(`Dibuat oleh ${record.createdBy || '-'}`, 16, 285);
+    pdf.setTextColor(...muted);
+    pdf.text('Dokumen ini merupakan perkiraan biaya, bukan tagihan akhir.', 21, y + 10);
+    pdf.text('Biaya aktual dapat berubah sesuai kondisi medis, layanan, dan ketentuan penjamin.', 21, y + 16);
+    y += 34;
+
+    ensureSpace(61);
+    pdf.setDrawColor(...border);
+    pdf.setLineWidth(0.25);
+    pdf.rect(16, y - 4, 178, 56);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(...teal);
+    pdf.text('KONFIRMASI KELUARGA / PENJAMIN', 21, y + 5);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(...muted);
+    pdf.text('Saya telah menerima penjelasan mengenai tindakan dan perkiraan biaya di atas.', 21, y + 12);
+    pdf.setDrawColor(100, 112, 113);
+    pdf.rect(21, y + 18, 4, 4);
+    pdf.rect(67, y + 18, 4, 4);
+    pdf.setTextColor(...ink);
+    pdf.text('MENYETUJUI', 28, y + 21);
+    pdf.text('TIDAK MENYETUJUI', 74, y + 21);
+    pdf.setTextColor(...muted);
+    pdf.text('Nama jelas:', 21, y + 33);
+    pdf.line(42, y + 33.5, 96, y + 33.5);
+    pdf.text('Hubungan:', 21, y + 43);
+    pdf.line(42, y + 43.5, 96, y + 43.5);
+    pdf.text('Tanda tangan:', 108, y + 33);
+    pdf.line(136, y + 33.5, 189, y + 33.5);
+    pdf.text('Tanggal:', 108, y + 43);
+    pdf.line(126, y + 43.5, 189, y + 43.5);
+
+    const pageCount = pdf.getNumberOfPages();
+    for (let page = 1; page <= pageCount; page += 1) {
+      pdf.setPage(page);
+      pdf.setDrawColor(...border);
+      pdf.setLineWidth(0.2);
+      pdf.line(16, 281, 194, 281);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7);
+      pdf.setTextColor(...muted);
+      pdf.text('Konfirmasi Tindakan Medis', 16, 286);
+      pdf.text(`Halaman ${page} dari ${pageCount}`, 194, 286, { align: 'right' });
+    }
+
     if (action === 'print') {
       pdf.autoPrint();
       window.open(pdf.output('bloburl'), '_blank');
     } else {
-      pdf.save(`Estimasi_${record.nomorEstimasi}.pdf`);
+    pdf.save(`Konfirmasi_Tindakan_Medis_${record.noRM || 'pasien'}.pdf`);
     }
   }
 

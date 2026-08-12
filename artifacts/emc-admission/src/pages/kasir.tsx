@@ -94,7 +94,11 @@ function applyPlaceholders(
   const jam = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
   const ruangan = [patient.ward, patient.roomName, patient.bedCode].filter(Boolean).join(' / ');
 
-  let msg = isiTemplate;
+  // Normalize common legacy spellings so older templates stored in IndexedDB
+  // also produce the corrected wording without requiring a destructive reset.
+  let msg = isiTemplate
+    .replace(/\btindakn medis\b/gi, 'tindakan medis')
+    .replace(/\btindakan media\b/gi, 'tindakan medis');
   msg = msg.replace(/\{\{salam\}\}/g, getGreeting());
   msg = msg.replace(/\{\{nama_pasien\}\}/g, patient.namaPasien || '');
   msg = msg.replace(/\{\{no_rm\}\}/g, patient.noRM || '');
@@ -1185,9 +1189,9 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
         </div>
 
         {selectedPatient ? (
-          <div className="flex items-center justify-between gap-3 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700 rounded-xl px-4 py-3">
+          <div className="flex items-center justify-between gap-3 bg-card border border-border border-l-2 border-l-primary rounded-lg px-4 py-3">
             <div className="min-w-0 flex-1">
-              <p className="font-semibold text-sm text-emerald-800 dark:text-emerald-300 truncate">{selectedPatient.namaPasien}</p>
+              <p className="font-semibold text-sm text-foreground truncate">{selectedPatient.namaPasien}</p>
               <p className="text-xs text-muted-foreground truncate">
                 {selectedPatient.noRM}
                 {selectedPatient.ward ? ` · ${selectedPatient.ward}` : ''}
@@ -1228,7 +1232,7 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
               ) : (
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   {selectedPatient.noHpPJ ? (
-                    <span className="text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                    <span className="text-xs text-muted-foreground flex items-center gap-1">
                       <Phone className="w-3 h-3" /> {selectedPatient.noHpPJ}
                     </span>
                   ) : (
@@ -1316,7 +1320,7 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
               </button>
             </div>
           ) : (
-            <div className="border border-border rounded-xl overflow-hidden">
+            <div className="border border-border rounded-lg overflow-hidden bg-card">
               {/* Category tab bar */}
               {categories.length > 1 && (
                 <div className="flex overflow-x-auto border-b border-border bg-muted/40 scrollbar-hide">
@@ -1346,7 +1350,7 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
                       onClick={() => selectTemplate(t)}
                       className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
                         isSelected
-                          ? 'bg-primary/8 text-primary'
+                           ? 'bg-primary/[0.04] text-primary'
                           : 'hover:bg-muted/60 text-foreground'
                       }`}
                     >
@@ -1375,7 +1379,7 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
             </p>
           </div>
 
-          <div className="border border-border rounded-xl overflow-hidden">
+          <div className="border border-border rounded-lg overflow-hidden bg-card">
             {/* Manual fields (only if needed) */}
             {manualPlaceholders.length > 0 && (
               <div className="p-4 space-y-3 border-b border-border bg-muted/20">
@@ -1410,13 +1414,25 @@ function PesanKasirTab({ section = 'pesan' }: { section?: 'pesan' | 'ktm' }) {
               </div>
             )}
 
-            {/* Message preview */}
-            <div className="p-4 space-y-3">
+             {/* Message preview */}
+             <div className="p-4 space-y-3">
+               <div className="flex items-start justify-between gap-3">
+                 <div>
+                   <p className="text-sm font-semibold text-foreground">Isi Konfirmasi Tindakan Medis</p>
+                   <p className="mt-0.5 text-xs text-muted-foreground">
+                     Periksa kembali isi pesan sebelum dikirim ke penjamin.
+                   </p>
+                 </div>
+                 <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                   {message.length.toLocaleString('id-ID')} karakter
+                 </span>
+               </div>
               <textarea
-                className="w-full min-h-[180px] rounded-lg border border-border/60 bg-muted/20 px-4 py-3 text-sm font-sans leading-relaxed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y"
+                 aria-label="Isi Konfirmasi Tindakan Medis"
+                 className="w-full min-h-[210px] rounded-md border border-input bg-background px-4 py-3 text-sm font-sans leading-relaxed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y"
                 value={message}
                 onChange={e => setMessage(e.target.value)}
-                placeholder="Pesan akan muncul di sini..."
+                 placeholder="Pesan konfirmasi akan muncul di sini..."
               />
 
               {/* Action buttons */}
@@ -1535,12 +1551,12 @@ export default function KasirPage({ section = 'pesan' }: { section?: KasirSectio
       ? 'notifikasi'
       : section;
   const title = activeSection === 'ktm'
-    ? 'Kirim KTM'
+    ? 'Konfirmasi Tindakan Medis'
     : activeSection === 'notifikasi'
       ? 'Notifikasi Billing Sementara'
       : 'Pesan Kasir';
   const description = activeSection === 'ktm'
-    ? 'Buat dan kirim konfirmasi tindakan medis ke email asuransi pasien.'
+    ? 'Siapkan dan kirim permintaan konfirmasi tindakan medis ke penjamin pasien.'
     : activeSection === 'notifikasi'
       ? 'Kelola notifikasi billing sementara untuk pasien rawat inap.'
       : 'Generate pesan konfirmasi WhatsApp untuk penanggung jawab pasien.';

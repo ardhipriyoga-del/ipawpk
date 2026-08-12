@@ -123,7 +123,7 @@ function buildTemplateText(t: TemplateFormState): string {
   lines.push(`KONFIRMASI PASIEN MASUK DENGAN: ${t.konfirmasiMasukDengan || '...'}`);
   lines.push('');
   lines.push(`VITAMIN                    : ${t.vitamin}`);
-  lines.push(`SUPLEMENT                  : ${t.suplemen}`);
+   lines.push(`SUPLEMEN                    : ${t.suplemen}`);
   lines.push(`HERBAL                     : ${t.herbal}`);
   lines.push(`NON MEDIS                  : ${t.nonMedis}`);
   lines.push(`SELISIH BAYAR              : ${t.selisihBayar}`);
@@ -131,7 +131,7 @@ function buildTemplateText(t: TemplateFormState): string {
   lines.push(`BENEFIT ANEKA KEPERAWATAN  :`);
   lines.push(t.benefitAneka.trim() || '-');
   lines.push('');
-  lines.push(`BATASAN KONFIRMASI OBT/LAB/RO :`);
+   lines.push(`BATASAN KONFIRMASI OBAT/LAB/RADIOLOGI :`);
   lines.push(t.batasanKonfirmasi.trim() || '-');
   lines.push('');
   lines.push(`LMA                        : ${t.lma}`);
@@ -676,10 +676,10 @@ function TemplateFormDialog({
               </Select>
             </div>
 
-            {/* 3. Suplement */}
+             {/* 3. Suplemen */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                3. Suplement
+                 3. Suplemen
               </Label>
               <Select value={form.suplemen} onValueChange={v => set('suplemen', v as DijaminOpt)}>
                 <SelectTrigger className="h-8 text-sm">
@@ -758,7 +758,7 @@ function TemplateFormDialog({
           {/* 8. Batasan Konfirmasi */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              8. Batasan Konfirmasi Obat / Lab / Radiology
+               8. Batasan Konfirmasi Obat / Lab / Radiologi
             </Label>
             <Textarea
               value={form.batasanKonfirmasi}
@@ -1069,8 +1069,8 @@ export default function UraianKonfirmasiPanel({ patient, user, onClose }: Props)
 
               {/* ── Section 1: Informasi Pasien ── */}
               <Card className="shadow-none border-border">
-                <CardHeader className="py-2.5 px-4 bg-emerald-50 dark:bg-emerald-900/20 border-b border-border rounded-t-lg">
-                  <CardTitle className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">
+                 <CardHeader className="py-2.5 px-4 bg-muted/25 border-b border-border border-l-2 border-l-primary rounded-t-lg">
+                   <CardTitle className="text-xs font-bold text-foreground uppercase tracking-wide">
                     Informasi Pasien
                   </CardTitle>
                 </CardHeader>
@@ -1134,9 +1134,9 @@ export default function UraianKonfirmasiPanel({ patient, user, onClose }: Props)
 
               {/* ── Section 2: Tabel Uraian ── */}
               <Card className="shadow-none border-border">
-                <CardHeader className="py-2.5 px-4 bg-emerald-50 dark:bg-emerald-900/20 border-b border-border rounded-t-lg">
+                 <CardHeader className="py-2.5 px-4 bg-muted/25 border-b border-border border-l-2 border-l-primary rounded-t-lg">
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <CardTitle className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">
+                     <CardTitle className="text-xs font-bold text-foreground uppercase tracking-wide">
                       Tabel Uraian Konfirmasi
                       {riwayat.length > 0 && (
                         <span className="ml-2 font-normal text-muted-foreground normal-case">
@@ -1148,7 +1148,7 @@ export default function UraianKonfirmasiPanel({ patient, user, onClose }: Props)
                       <Button
                         size="sm" variant="outline"
                         onClick={() => setShowTemplateForm(true)}
-                        className="h-7 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-600 dark:text-emerald-400"
+                         className="h-7 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/5"
                       >
                         <ClipboardList className="w-3.5 h-3.5" />
                         Tambah Template

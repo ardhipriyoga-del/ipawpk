@@ -212,20 +212,25 @@ Terimakasih.`,
   {
     namaTemplate: 'Kirim KTM — Konfirmasi Tindakan Medis',
     kategori: 'Kirim KTM',
-    isiTemplate: `Dear tim,
+    isiTemplate: `Yth. Tim Penjamin,
 
-terlampir permintaan konfirmasi tindakan medis pasien :
+Berikut kami sampaikan permintaan konfirmasi tindakan medis pasien:
 
-Nama : {{nama_pasien}}
-Tanggal Lahir : {{tanggal_lahir}}
-Penjamin : {{penjamin}}
-No kartu : {{no_kartu_asuransi}}
+Nama Pasien       : {{nama_pasien}}
+Tanggal Lahir     : {{tanggal_lahir}}
+Penjamin          : {{penjamin}}
+No. Kartu Asuransi: {{no_kartu_asuransi}}
 
-Permintaan : {{permintaan}}
+Permintaan Tindakan:
+{{permintaan}}
 
-Mohon diproses guna penerbitan penjaminan tindakn medis.
+Mohon diproses untuk penerbitan penjaminan tindakan medis.
 
-Terimakasih.`,
+Terima kasih atas bantuan dan kerja samanya.
+
+Hormat kami,
+{{nama_petugas}}
+Kasir Rawat Inap RS EMC Pekayon`,
     aktif: true,
     urutan: 9,
   },
