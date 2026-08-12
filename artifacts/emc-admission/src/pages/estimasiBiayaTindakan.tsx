@@ -795,10 +795,10 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.text('Biaya aktual dapat berubah sesuai kondisi medis, layanan, dan ketentuan penjamin.', 21, y + 16);
     y += 34;
 
-    ensureSpace(61);
+    ensureSpace(77);
     pdf.setDrawColor(...border);
     pdf.setLineWidth(0.25);
-    pdf.rect(16, y - 4, 178, 56);
+    pdf.rect(16, y - 4, 178, 72);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(...teal);
@@ -807,21 +807,40 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setFontSize(8);
     pdf.setTextColor(...muted);
     pdf.text('Saya telah menerima penjelasan mengenai tindakan dan perkiraan biaya di atas.', 21, y + 12);
-    pdf.setDrawColor(100, 112, 113);
-    pdf.rect(21, y + 18, 4, 4);
-    pdf.rect(67, y + 18, 4, 4);
-    pdf.setTextColor(...ink);
-    pdf.text('MENYETUJUI', 28, y + 21);
-    pdf.text('TIDAK MENYETUJUI', 74, y + 21);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(6.8);
     pdf.setTextColor(...muted);
-    pdf.text('Nama jelas:', 21, y + 33);
-    pdf.line(42, y + 33.5, 96, y + 33.5);
-    pdf.text('Hubungan:', 21, y + 43);
-    pdf.line(42, y + 43.5, 96, y + 43.5);
-    pdf.text('Tanda tangan:', 108, y + 33);
-    pdf.line(136, y + 33.5, 189, y + 33.5);
-    pdf.text('Tanggal:', 108, y + 43);
-    pdf.line(126, y + 43.5, 189, y + 43.5);
+    pdf.text('PILIHAN KEPUTUSAN', 21, y + 20);
+    pdf.setDrawColor(100, 112, 113);
+    pdf.rect(21, y + 23, 4, 4);
+    pdf.rect(67, y + 23, 4, 4);
+    pdf.setTextColor(...ink);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.text('MENYETUJUI', 28, y + 26);
+    pdf.text('TIDAK MENYETUJUI', 74, y + 26);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(...muted);
+    pdf.text('TANDA TANGAN KELUARGA / PENJAMIN', 112, y + 20);
+    pdf.setDrawColor(100, 112, 113);
+    pdf.rect(112, y + 23, 77, 22);
+    pdf.setFont('helvetica', 'italic');
+    pdf.setFontSize(7);
+    pdf.setTextColor(150, 158, 158);
+    pdf.text('Bubuhkan tanda tangan di sini', 150.5, y + 36, { align: 'center' });
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8);
+    pdf.setTextColor(...muted);
+    pdf.text('Nama jelas:', 21, y + 55);
+    pdf.line(42, y + 55.5, 96, y + 55.5);
+    pdf.text('Hubungan:', 21, y + 65);
+    pdf.line(42, y + 65.5, 96, y + 65.5);
+    pdf.text('Tanggal:', 112, y + 55);
+    pdf.line(130, y + 55.5, 189, y + 55.5);
 
     const pageCount = pdf.getNumberOfPages();
     for (let page = 1; page <= pageCount; page += 1) {
