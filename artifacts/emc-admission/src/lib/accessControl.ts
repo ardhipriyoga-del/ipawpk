@@ -11,6 +11,7 @@ export type AppRole = 'superuser' | 'officer';
 export const OFFICER_ALLOWED_PATHS = new Set([
   '/',
   '/patients',
+  '/mail-asuransi',
   '/pasien-preadmission',
   '/pasien-preadmission/masuk-hari-ini',
   '/checklist-pasien',

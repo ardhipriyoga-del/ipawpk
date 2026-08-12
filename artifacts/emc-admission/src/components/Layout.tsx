@@ -7,7 +7,7 @@ import {
   FileBarChart, Settings, LogOut, Moon, Sun, Menu, Info, MessageSquare,
   RefreshCw, BookOpen, CloudCog, ClipboardList, Loader2, Bell,
   UserCircle2, UserRound, HelpCircle, ChevronDown, ShieldCheck, Activity, FileSignature, SlidersHorizontal, Hospital,
-  CheckCheck, ExternalLink, VolumeX, X, Clock3, CheckCircle2, AlertCircle, HardDrive, Wifi, WifiOff,
+  CheckCheck, ExternalLink, VolumeX, X, Clock3, CheckCircle2, AlertCircle, HardDrive, Wifi, WifiOff, Mail,
   Puzzle,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
@@ -187,6 +187,7 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
       items: [
         { path: '/',               label: 'Dashboard',            icon: LayoutDashboard },
         { path: '/patients',       label: 'Pasien Rawat Inap',    icon: Users },
+        { path: '/mail-asuransi',  label: 'Mail Asuransi',        icon: Mail },
         { path: '/pasien-preadmission', label: 'Pasien Preadmission', icon: UserRound },
         { path: '/checklist-pasien', label: 'Checklist Pasien', icon: ClipboardList },
         { path: '/monitoring-ktm', label: 'Monitoring KTM',       icon: Bell },

@@ -197,7 +197,7 @@ export default function Patients() {
   const [savingInsurance, setSavingInsurance] = useState(false);
 
   // Detail tab
-  const [detailTab, setDetailTab] = useState<'info' | 'operan' | 'estimasi'>('info');
+  const [detailTab, setDetailTab] = useState<'info' | 'mail' | 'operan' | 'estimasi'>('info');
 
   // Uraian Konfirmasi Asuransi
   const [uraianPatient, setUraianPatient] = useState<Patient | null>(null);
@@ -1322,10 +1322,18 @@ export default function Patients() {
               </div>
             </DialogHeader>
 
-            <Tabs value={detailTab} onValueChange={v => setDetailTab(v as 'info' | 'operan' | 'estimasi')} className="mt-2">
+            <Tabs value={detailTab} onValueChange={v => setDetailTab(v as 'info' | 'mail' | 'operan' | 'estimasi')} className="mt-2">
               <TabsList className="mb-4">
                 <TabsTrigger value="info" className="gap-1.5">
                   <User2 className="w-3.5 h-3.5" /> Informasi Pasien
+                </TabsTrigger>
+                <TabsTrigger value="mail" className="gap-1.5">
+                  <Mail className="w-3.5 h-3.5" /> Mail Asuransi
+                  {outlookEmails.filter(email => email.matchedNoRM === selectedPatient.noRM).length > 0 && (
+                    <span className="rounded-full bg-sky-100 px-1.5 text-[10px] text-sky-700">
+                      {outlookEmails.filter(email => email.matchedNoRM === selectedPatient.noRM).length}
+                    </span>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger value="operan" className="gap-1.5">
                   <FileText className="w-3.5 h-3.5" /> Operan
@@ -1334,6 +1342,45 @@ export default function Patients() {
                   <DollarSign className="w-3.5 h-3.5" /> Estimasi Rawat
                 </TabsTrigger>
               </TabsList>
+
+              <TabsContent value="mail" className="space-y-4">
+                <Card className="shadow-none border-sky-200 bg-sky-50/30 dark:border-sky-900/50 dark:bg-sky-950/10">
+                  <CardHeader className="py-2.5 px-4 bg-sky-50/80 border-b border-sky-200 rounded-t-lg dark:bg-sky-950/30 dark:border-sky-900/50">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-sky-600 dark:text-sky-300" /> Email Asuransi Teridentifikasi
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-4">
+                    {outlookEmails
+                      .filter(email => email.matchedNoRM === selectedPatient.noRM)
+                      .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
+                      .map(email => (
+                        <div key={email.id} className="rounded-lg border bg-background p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="font-semibold">{email.subject}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Dari {email.senderName || email.senderAddress || '-'} · {formatDateTime(email.receivedAt)}
+                              </p>
+                            </div>
+                            {email.webLink && (
+                              <a href={email.webLink} target="_blank" rel="noreferrer">
+                                <Button variant="outline" size="sm" className="gap-1.5">
+                                  Buka Outlook
+                                </Button>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    {outlookEmails.filter(email => email.matchedNoRM === selectedPatient.noRM).length === 0 && (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        Belum ada email Outlook yang subjeknya cocok dengan nama pasien ini.
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              </TabsContent>
 
               {/* ── Tab: Informasi Pasien ── */}
               <TabsContent value="info" className="space-y-4">

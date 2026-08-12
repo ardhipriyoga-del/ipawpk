@@ -34,6 +34,7 @@ import EstimasiBiayaTindakanPage from './pages/estimasiBiayaTindakan';
 import OperatingTheatreDashboard from './pages/operatingTheatreDashboard';
 import ChecklistPasienPage from './pages/checklistPasien';
 import PatchSurface from './pages/patchSurface';
+import MailAsuransiPage from './pages/mailAsuransi';
 import NotFound from './pages/not-found';
 import GlobalNotificationMonitor from './components/GlobalNotificationMonitor';
 import { canAccessPath, type AppRole } from './lib/accessControl';
@@ -137,6 +138,9 @@ function AppRouter() {
       </Route>
       <Route path="/patients">
         <ProtectedRoute path="/patients"><Patients /></ProtectedRoute>
+      </Route>
+      <Route path="/mail-asuransi">
+        <ProtectedRoute path="/mail-asuransi"><MailAsuransiPage /></ProtectedRoute>
       </Route>
       <Route path="/pending">
         <ProtectedRoute path="/pending"><PendingPage /></ProtectedRoute>
