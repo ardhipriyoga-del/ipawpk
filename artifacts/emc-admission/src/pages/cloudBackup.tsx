@@ -47,7 +47,10 @@ export default function CloudBackupPage() {
 
   // ── Restore Cloud ────────────────────────────────────────────────────────────
   const handleRestoreCloud = async () => {
-    if (!confirm('Peringatan: Restore Cloud akan menimpa SEMUA data lokal saat ini dengan data dari Cloud. Lanjutkan?')) return;
+    if (!confirm(
+      'Peringatan: Restore Cloud akan menimpa SEMUA data lokal saat ini dengan data dari Cloud. ' +
+      'Perubahan lokal yang belum diunggah juga akan dibuang dan tidak dapat dipulihkan dari Cloud. Lanjutkan?',
+    )) return;
     setCloudRestoring(true);
     const toastId = toast.loading('Mengambil data dari Cloud...');
     try {

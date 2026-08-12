@@ -9,6 +9,7 @@
 - [Cloud status proxy](cloud-status-proxy.md) — a stopped API Server makes Cloud appear offline even when the GAS deployment is reachable.
 - [Cloud backup progress](cloud-backup-progress.md) — show one transient live progress card in the notification center, not one unread notification per chunk.
 - [Cloud restore master data](cloud-restore-master-data.md) — legacy Cloud snapshots may have tariff items without parent records; restore must rebuild displayable parents.
+- [Cloud restore overwrite](cloud-restore-overwrite.md) — confirmed Restore Cloud treats the validated Cloud snapshot as authoritative and clears unsynced local queues.
 - [IGD proxy routing](igd-proxy-routing.md) — web IGD Ward should prefer the same-origin proxy; direct TrakCare fetch is only a fallback for static/internal-network contexts.
 - [Procedure estimates](estimasi-tindakan.md) — procedure estimates stay separate from inpatient estimates; templates hold items only and prices resolve live by payer/class.
 - [Billing rule engine](billing-rule-engine.md) — preserve local rules during schema upgrades and evaluate formulas with a restricted safe parser.

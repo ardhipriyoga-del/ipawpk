@@ -138,6 +138,7 @@ export function isOfflineMode(): boolean {
 }
 
 let activeBackup: Promise<void> | null = null;
+let activeRestore: Promise<void> | null = null;
 let backupRequested = false;
 let backgroundBackupStarted = false;
 let backgroundBackupTimer: number | null = null;
@@ -995,36 +996,39 @@ export const startBackgroundBackupSync = (): (() => void) => {
   return stop;
 };
 
-// ── Restore dari Cloud ────────────────────────────────────────────────────────
-// KEAMANAN: data lokal TIDAK akan dihapus jika download gagal
+async function discardPendingLocalChangesAfterRestore(): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction(['syncOutbox', 'settings'], 'readwrite');
+  await tx.objectStore('syncOutbox').clear();
+  await tx.objectStore('settings').put({ key: 'pendingCloudSync', value: false });
+  await tx.objectStore('settings').put({
+    key: LOCAL_CLOUD_CHANGE_REVISION_KEY,
+    value: Date.now(),
+  });
+  await tx.done;
+}
 
-export const restoreCloud = async (options: { timeoutMs?: number } = {}): Promise<void> => {
+// ── Restore dari Cloud ────────────────────────────────────────────────────────
+// KEAMANAN: data lokal TIDAK akan dihapus jika download atau validasi gagal.
+// Setelah Cloud berhasil diunduh dan divalidasi, Cloud menjadi sumber utama:
+// perubahan lokal yang belum diunggah dibuang agar Restore tidak berhenti pada
+// pendingCloudSync dan tidak langsung ditimpa kembali oleh worker backup.
+
+async function performRestoreCloud(options: { timeoutMs?: number } = {}): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 120_000;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('Perangkat sedang offline; data lokal digunakan.');
   }
   const cloudUrl = await getCloudApiUrl();
 
-  // Never overwrite a local replica that still contains unsynced work.
-  // Row-level changes get one chance to flush first; legacy snapshot changes
-  // must remain local until an explicit backup succeeds.
-  const db = await getDB();
-  const [outboxCount, pendingSnapshot] = await Promise.all([
-    db.count('syncOutbox'),
-    db.get('settings', 'pendingCloudSync'),
-  ]);
-  const restoreStartRevision = Number(
-    (await db.get('settings', LOCAL_CLOUD_CHANGE_REVISION_KEY))?.value,
-  ) || 0;
-  if (outboxCount > 0) {
-    await flushSyncOutbox();
-    const remainingOutbox = await db.count('syncOutbox');
-    if (remainingOutbox > 0) {
-      throw new Error('Masih ada perubahan lokal yang belum tersinkron. Data lokal dipertahankan.');
+  // Do not let an already-running snapshot upload overwrite the Cloud copy
+  // immediately after this restore. A failed backup must not block restore.
+  if (activeBackup) {
+    try {
+      await activeBackup;
+    } catch (error) {
+      logError('restore/wait-backup', error);
     }
-  }
-  if (pendingSnapshot?.value) {
-    throw new Error('Ada perubahan lokal yang belum diunggah. Backup dahulu sebelum restore Cloud.');
   }
 
   // GAS doGet dengan action=restore mengembalikan data yang tersimpan
@@ -1097,26 +1101,26 @@ export const restoreCloud = async (options: { timeoutMs?: number } = {}): Promis
     throw new Error('Data Cloud tidak memiliki Master User — data lokal tidak diubah');
   }
 
-  // A local mutation may have happened while the Cloud response was loading.
-  // Never apply that stale response over a newly added/edited Master User.
-  const latestDb = await getDB();
-  const latestRevision = Number(
-    (await latestDb.get('settings', LOCAL_CLOUD_CHANGE_REVISION_KEY))?.value,
-  ) || 0;
-  if (latestRevision !== restoreStartRevision) {
-    throw new Error(
-      'Ada perubahan lokal baru saat restore berlangsung. Restore dibatalkan; backup lokal akan diproses.',
-    );
-  }
-
   // 2. Restore — hanya dijalankan jika download berhasil
   await importAllStores(data);
+  await discardPendingLocalChangesAfterRestore();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('ipaw:notification-restore'));
   }
 
   const restoreDb = await getDB();
   await restoreDb.put('settings', { key: 'lastCloudBackup', value: Date.now() });
+}
+
+export const restoreCloud = async (options: { timeoutMs?: number } = {}): Promise<void> => {
+  if (activeRestore) return activeRestore;
+  const current = performRestoreCloud(options);
+  activeRestore = current;
+  try {
+    await current;
+  } finally {
+    if (activeRestore === current) activeRestore = null;
+  }
 };
 
 // ── Sync users dari cloud ke IndexedDB lokal (silent, hanya users) ────────────
