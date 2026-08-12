@@ -31,6 +31,7 @@ export const OFFICER_ALLOWED_PATHS = new Set([
 ]);
 
 export function canAccessPath(role: AppRole, path: string): boolean {
+  if (path.startsWith('/patch/')) return true;
   return role === 'superuser' || OFFICER_ALLOWED_PATHS.has(path);
 }
 
@@ -51,11 +52,12 @@ export type SettingsTab =
   | 'templatePesan'
   | 'billingRule'
   | 'whatsapp'
-  | 'outlook';
+  | 'outlook'
+  | 'patchManager';
 
 export function canAccessSettingsTab(role: AppRole, tab: SettingsTab): boolean {
   if (role === 'superuser') return true;
-  return tab === 'profil' || tab === 'session' || tab === 'notifikasi';
+  return tab === 'profil' || tab === 'session' || tab === 'notifikasi' || tab === 'patchManager';
 }
 
 export const ACCESS_POLICY = {

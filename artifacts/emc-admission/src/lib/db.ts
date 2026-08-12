@@ -670,6 +670,68 @@ export interface RestorePoint {
   database: Record<string, any[]>;
 }
 
+// ── IPAW Patch Manager ────────────────────────────────────────────────────────
+
+export interface PatchDependency {
+  id: string;
+  minVersion: string;
+}
+
+export interface PatchManifest {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  minIPAWVersion: string;
+  dependencies: PatchDependency[];
+  checksum?: string;
+}
+
+export type PatchStatus = 'active' | 'disabled' | 'error';
+
+export interface PatchRegistryEntry {
+  id: string;
+  manifest: PatchManifest;
+  code: string;
+  checksum: string;
+  status: PatchStatus;
+  installedAt: number;
+  updatedAt: number;
+  lastError?: string;
+}
+
+export interface PatchData {
+  key: string;
+  patchId: string;
+  value: any;
+  updatedAt: number;
+}
+
+export interface PatchBackup {
+  id: string;
+  patchId: string;
+  createdAt: number;
+  action: 'install' | 'update' | 'enable' | 'disable' | 'rollback' | 'uninstall';
+  previousRegistry: PatchRegistryEntry | null;
+  previousData: PatchData[];
+  restorePointCreatedAt?: number;
+}
+
+export interface PatchActivityLog {
+  id?: number;
+  patchId: string;
+  patchName: string;
+  version: string;
+  action: string;
+  status: 'Success' | 'Warning' | 'Failed' | 'Info';
+  detail: string;
+  username: string;
+  namaUser: string;
+  role: 'superuser' | 'officer' | 'system';
+  timestamp: number;
+}
+
 // ── Notifikasi Billing Sementara ──────────────────────────────────────────────
 
 export interface NotifikasiBillingStatus {
@@ -944,13 +1006,40 @@ interface EMCDBSchema extends DBSchema {
     key: string;
     value: RestorePoint;
   };
+  patchRegistry: {
+    key: string;
+    value: PatchRegistryEntry;
+  };
+  patchData: {
+    key: string;
+    value: PatchData;
+    indexes: {
+      'patchId': string;
+    };
+  };
+  patchBackups: {
+    key: string;
+    value: PatchBackup;
+    indexes: {
+      'patchId': string;
+      'createdAt': number;
+    };
+  };
+  patchActivityLogs: {
+    key: number;
+    value: PatchActivityLog;
+    indexes: {
+      'patchId': string;
+      'timestamp': number;
+    };
+  };
 }
 
 let dbPromise: Promise<IDBPDatabase<EMCDBSchema>> | null = null;
 
 export const initDB = () => {
   if (!dbPromise) {
-    dbPromise = openDB<EMCDBSchema>('emc_admission_db', 22, {
+    dbPromise = openDB<EMCDBSchema>('emc_admission_db', 23, {
       upgrade(db, oldVersion, _newVersion, tx) {
         // v1 stores
         if (!db.objectStoreNames.contains('users')) {
@@ -1093,6 +1182,26 @@ export const initDB = () => {
         }
         if (!db.objectStoreNames.contains('restorePoints')) {
           db.createObjectStore('restorePoints', { keyPath: 'key' });
+        }
+        // v23: additive stores for the offline-first IPAW Patch Manager.
+        // Existing patient, user, and operational stores are never recreated
+        // or altered by this migration.
+        if (!db.objectStoreNames.contains('patchRegistry')) {
+          db.createObjectStore('patchRegistry', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('patchData')) {
+          const store = db.createObjectStore('patchData', { keyPath: 'key' });
+          store.createIndex('patchId', 'patchId');
+        }
+        if (!db.objectStoreNames.contains('patchBackups')) {
+          const store = db.createObjectStore('patchBackups', { keyPath: 'id' });
+          store.createIndex('patchId', 'patchId');
+          store.createIndex('createdAt', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('patchActivityLogs')) {
+          const store = db.createObjectStore('patchActivityLogs', { keyPath: 'id', autoIncrement: true });
+          store.createIndex('patchId', 'patchId');
+          store.createIndex('timestamp', 'timestamp');
         }
         // v10: ensure the rule store exists. Do not recreate an existing store:
         // older installations may already contain user-authored rules.

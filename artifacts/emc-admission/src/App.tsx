@@ -33,11 +33,13 @@ import IGDWardPage from './pages/igdWard';
 import EstimasiBiayaTindakanPage from './pages/estimasiBiayaTindakan';
 import OperatingTheatreDashboard from './pages/operatingTheatreDashboard';
 import ChecklistPasienPage from './pages/checklistPasien';
+import PatchSurface from './pages/patchSurface';
 import NotFound from './pages/not-found';
 import GlobalNotificationMonitor from './components/GlobalNotificationMonitor';
 import { canAccessPath, type AppRole } from './lib/accessControl';
 import { hydrateRouteData } from './lib/dataRepository';
 import { isLocalFirstMode } from './lib/storageMode';
+import { initializeActivePatches } from './lib/patchManager';
 import { Database, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -210,12 +212,19 @@ function AppRouter() {
       <Route path="/checklist-pasien">
         <ProtectedRoute path="/checklist-pasien"><ChecklistPasienPage /></ProtectedRoute>
       </Route>
+      <Route path="/patch/:patchId/:feature">
+        <ProtectedRoute path="/patch/:patchId/:feature"><PatchSurface /></ProtectedRoute>
+      </Route>
       <Route component={NotFound} />
     </Switch>
   );
 }
 
 function App() {
+  React.useEffect(() => {
+    void initializeActivePatches();
+  }, []);
+
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
       <QueryClientProvider client={queryClient}>

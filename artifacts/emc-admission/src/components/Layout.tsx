@@ -8,6 +8,7 @@ import {
   RefreshCw, BookOpen, CloudCog, ClipboardList, Loader2, Bell,
   UserCircle2, UserRound, HelpCircle, ChevronDown, ShieldCheck, Activity, FileSignature, SlidersHorizontal, Hospital,
   CheckCheck, ExternalLink, VolumeX, X, Clock3, CheckCircle2, AlertCircle, HardDrive, Wifi, WifiOff,
+  Puzzle,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ import {
 } from '@/lib/cloudSync';
 import { getPendingSyncCount } from '@/lib/cloudSync';
 import { isLocalFirstMode } from '@/lib/storageMode';
+import { getPatchMenus, subscribeToPatchChanges, type PatchMenuItem } from '@/lib/patchManager';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -144,6 +146,13 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
+  const [patchMenus, setPatchMenus] = useState<PatchMenuItem[]>(() => getPatchMenus());
+
+  useEffect(() => {
+    const refreshPatchMenus = () => setPatchMenus(getPatchMenus());
+    refreshPatchMenus();
+    return subscribeToPatchChanges(refreshPatchMenus);
+  }, []);
 
   useEffect(() => {
     if (!localFirst) return;
@@ -208,6 +217,10 @@ export const Layout = ({ children }: { children: React.ReactNode }) => {
         { path: '/about',          label: 'Tentang Aplikasi',     icon: Info },
       ],
     },
+    ...(patchMenus.length > 0 ? [{
+      label: 'Patch Aktif',
+      items: patchMenus.map(item => ({ path: item.path, label: item.label, icon: Puzzle })),
+    }] : []),
   ];
 
   return (

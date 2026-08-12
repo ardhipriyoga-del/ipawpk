@@ -40,6 +40,7 @@ import MasterChecklistPasien from '../components/MasterChecklistPasien';
 import MasterEstimasiTindakanPanel from '../components/MasterEstimasiTindakanPanel';
 import WhatsAppSettingsPanel from '../components/WhatsAppSettingsPanel';
 import OutlookSettingsPanel from '../components/OutlookSettingsPanel';
+import PatchManagerPanel from '../components/PatchManagerPanel';
 import {
   DEFAULT_OPERATING_THEATRE_CONFIG,
   fetchOperatingTheatre,
@@ -773,6 +774,7 @@ export default function SettingsPage() {
         {user?.role === 'superuser' && <TabButton active={activeTab === 'masterChecklist'} onClick={() => setActiveTab('masterChecklist')} icon={CheckCircle2} label="Master Checklist Pasien" />}
         {isSuperuser && <TabButton active={activeTab === 'templatePesan'} onClick={() => setActiveTab('templatePesan')} icon={MessageSquare} label="Template Pesan Kasir" />}
         {isSuperuser && <TabButton active={activeTab === 'billingRule'} onClick={() => setActiveTab('billingRule')} icon={SlidersHorizontal} label="Billing Rule" />}
+        <TabButton active={activeTab === 'patchManager'} onClick={() => setActiveTab('patchManager')} icon={FileCode2} label="Patch Manager" />
         {user?.role === 'superuser' && (
           <>
             <TabButton active={activeTab === 'app'} onClick={() => setActiveTab('app')} icon={Building} label="Aplikasi" />
@@ -1519,6 +1521,9 @@ export default function SettingsPage() {
 
       {activeTab === 'billingRule' && isSuperuser && (
         <BillingRuleSettings />
+      )}
+      {activeTab === 'patchManager' && (
+        <PatchManagerPanel isSuperuser={isSuperuser} />
       )}
 
       {activeTab === 'import' && isSuperuser && (
