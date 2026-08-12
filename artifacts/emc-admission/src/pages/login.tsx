@@ -9,6 +9,8 @@ import { writeLog } from '../lib/writeLog';
 import { readCloudStore } from '../lib/cloudDatabase';
 import { isOfflineMode } from '../lib/cloudSync';
 import { isLocalFirstMode } from '../lib/storageMode';
+import { hasApiProxy } from '../lib/apiConfig';
+import { loginWithBackend } from '../lib/authApi';
 import { useLocation } from 'wouter';
 import { Eye, EyeOff, ShieldAlert, CloudDownload, Info } from 'lucide-react';
 import { toast } from 'sonner';
@@ -42,6 +44,43 @@ export default function Login() {
     if (loginBlockedByCloud) return;
     setLoading(true);
     try {
+      if (!localFirst && hasApiProxy()) {
+        try {
+          const result = await loginWithBackend(username, password);
+          if (result.response.ok && result.body.user) {
+            const backendUser = result.body.user;
+            login(backendUser);
+            await writeLog({
+              modul: 'Login', aktivitas: 'Login Berhasil',
+              detail: `Login berhasil sebagai ${backendUser.role}`, status: 'Success',
+              overrideUser: {
+                id: backendUser.id,
+                username: backendUser.username,
+                namaUser: backendUser.namaLengkap,
+                role: backendUser.role,
+              },
+            });
+            toast.success(`Selamat datang, ${backendUser.namaLengkap}`);
+            setLocation('/');
+            return;
+          }
+          if (result.response.status === 401 || result.response.status === 429) {
+            toast.error(result.body.message || 'Username atau password salah.');
+            await writeLog({
+              modul: 'Login', aktivitas: 'Login Gagal',
+              detail: 'Login ditolak oleh server authentication',
+              status: 'Failed',
+            });
+            return;
+          }
+          throw new Error(result.body.message || `Backend login HTTP ${result.response.status}`);
+        } catch (backendError) {
+          // The existing local/cloud fallback remains available when the
+          // Replit API or GAS is temporarily unreachable.
+          console.warn('[Login] Backend authentication unavailable; using existing fallback:', backendError);
+        }
+      }
+
       const db = await getDB();
       const localUsers = await db.getAll('users');
       let users: typeof localUsers;

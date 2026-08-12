@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
+import cookieParser from "cookie-parser";
 import router from "./routes";
 import { logger } from "./lib/logger";
 
@@ -26,6 +27,7 @@ app.use(
   }),
 );
 app.use(cors());
+app.use(cookieParser());
 // Cloud backup sends the complete IndexedDB snapshot in one request. The
 // default Express JSON limit (100 KB) is too small for a real patient history,
 // especially when activity logs and handover records are included.

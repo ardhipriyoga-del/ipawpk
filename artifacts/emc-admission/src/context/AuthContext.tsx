@@ -5,6 +5,8 @@ import { ensureDefaultAdmin, initDefaultSettingsAndAdmin } from '../lib/auth';
 import { writeLog } from '../lib/writeLog';
 import { backupCloud, isOfflineMode, restoreCloud, startBackgroundBackupSync } from '../lib/cloudSync';
 import { isLocalFirstMode } from '../lib/storageMode';
+import { hasApiProxy } from '../lib/apiConfig';
+import { getBackendSession, logoutFromBackend } from '../lib/authApi';
 
 interface AuthUser {
   id: number;
@@ -86,6 +88,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const resumeStoredSession = async () => {
         if (!storedSession) return;
         try {
+          if (!localFirst && !standaloneOffline && hasApiProxy()) {
+            const backendUser = await getBackendSession();
+            if (!backendUser) {
+              localStorage.removeItem('emc_session');
+              return;
+            }
+          }
           const session = JSON.parse(storedSession);
           const now = Date.now();
           // Re-read settings and users after restore so the session is checked
@@ -173,6 +182,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setIsLoggingOut(true);
 
     try {
+      try {
+        await logoutFromBackend();
+      } catch (error) {
+        console.warn('[Auth] Backend logout failed:', error);
+      }
+
       // Log before clearing session so the logout event is included in the backup.
       try {
         await writeLog({
