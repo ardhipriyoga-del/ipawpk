@@ -37,7 +37,7 @@ import { fmtRp, KELAS_TARIF_OPTIONS, mapKelasTarif } from '../lib/estimasi';
 import { writeLog } from '../lib/writeLog';
 import { formatDate } from '../lib/utils';
 import { enqueueCloudRecordMutation } from '../lib/cloudSync';
-import { fetchIGDData, getEndpoints, type RawIGDPatient } from '../lib/trakcareClient';
+import { fetchIGDWardData, getEndpoints, type RawIGDPatient } from '../lib/trakcareClient';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -240,7 +240,7 @@ export default function EstimasiBiayaTindakanPage() {
     setIgdError('');
     try {
       const endpoints = await getEndpoints();
-      const rawPatients = await fetchIGDData(endpoints.igd);
+      const rawPatients = await fetchIGDWardData(endpoints.igd);
       setIgdPatients(rawPatients.map(mapIGDPatient).filter(patient => patient.noRM || patient.namaPasien));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Data IGD tidak dapat dimuat.';
@@ -429,6 +429,7 @@ export default function EstimasiBiayaTindakanPage() {
       ruangan: patient.roomName || patient.ward || 'IGD',
       kelasTarif: availableClass,
       diagnosis: patient.diagnosakUtama || patient.diagnosaMasuk || '',
+      dokterOperator: patient.dpjp || '',
       sumberPasien: patient.sourceLabel,
     }));
     setPatientSearch(patient.namaPasien);
@@ -658,42 +659,39 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setTextColor(25, 49, 52);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
-    pdf.text('RUMAH SAKIT EMC', 16, 18);
-    pdf.setFontSize(11);
     pdf.setTextColor(...teal);
-    pdf.text('ESTIMASI BIAYA TINDAKAN · IPAW v2', 16, 26);
+    pdf.text('Konfirmasi Tindakan Media', 16, 20);
     pdf.setDrawColor(...teal);
-    pdf.line(16, 30, 194, 30);
+    pdf.line(16, 26, 194, 26);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
     pdf.setTextColor(50, 60, 62);
-    pdf.text(`Nomor estimasi: ${record.nomorEstimasi}`, 16, 38);
-    pdf.text(`Tanggal: ${formatDate(record.updatedAt)}`, 16, 44);
-    pdf.text(`Status: ${normalizeStatus(record.status)}`, 16, 50);
-    pdf.text(`No. RM: ${record.noRM}`, 108, 38);
-    pdf.text(`Nama pasien: ${record.namaPasien}`, 108, 44);
-    pdf.text(`Episode: ${record.episodeNo || '-'}`, 108, 50);
-    pdf.text(`Kelas tarif: ${getClassLabel(record.kelasTarif || '-')}`, 16, 56);
-    pdf.text(`Penjamin: ${record.penjamin || '-'}`, 108, 56);
-    pdf.text(`Tindakan: ${record.tindakan || '-'}`, 16, 62);
-    pdf.text(`Dokter operator: ${record.dokterOperator || '-'}`, 108, 62);
-    pdf.text(`Ruangan: ${record.ruangan || '-'}`, 16, 68);
+    pdf.text(`Nomor estimasi: ${record.nomorEstimasi}`, 16, 34);
+    pdf.text(`Tanggal: ${formatDate(record.updatedAt)}`, 16, 40);
+    pdf.text(`Status: ${normalizeStatus(record.status)}`, 16, 46);
+    pdf.text(`No. RM: ${record.noRM}`, 108, 34);
+    pdf.text(`Nama pasien: ${record.namaPasien}`, 108, 40);
+    pdf.text(`Episode: ${record.episodeNo || '-'}`, 108, 46);
+    pdf.text(`Kelas tarif: ${getClassLabel(record.kelasTarif || '-')}`, 16, 52);
+    pdf.text(`Penjamin: ${record.penjamin || '-'}`, 108, 52);
+    pdf.text(`Tindakan: ${record.tindakan || '-'}`, 16, 58);
+    pdf.text(`DPJP: ${record.dokterOperator || '-'}`, 108, 58);
+    pdf.text(`Ruangan: ${record.ruangan || '-'}`, 16, 64);
 
     const tableRows = record.items.map((item) => [
-      item.kodeTarif || '-',
       item.namaItem,
       String(item.qty),
       fmtRp(item.harga),
       fmtRp(item.subtotal ?? item.qty * item.harga),
     ]);
     autoTable(pdf, {
-      startY: 76,
-      head: [['Kode', 'Rincian item', 'Qty', 'Harga satuan', 'Subtotal']],
+      startY: 72,
+      head: [['Rincian item', 'Qty', 'Harga satuan', 'Subtotal']],
       body: tableRows,
       theme: 'grid',
       styles: { fontSize: 8, cellPadding: 2.5, textColor: [45, 55, 56] },
       headStyles: { fillColor: teal, textColor: [255, 255, 255], fontStyle: 'bold' },
-      columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 72 }, 2: { halign: 'right', cellWidth: 16 }, 3: { halign: 'right', cellWidth: 32 }, 4: { halign: 'right', cellWidth: 33 } },
+      columnStyles: { 0: { cellWidth: 94 }, 1: { halign: 'right', cellWidth: 20 }, 2: { halign: 'right', cellWidth: 32 }, 3: { halign: 'right', cellWidth: 32 } },
       margin: { left: 16, right: 16 },
     });
     let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 70) + 8;
@@ -971,7 +969,7 @@ export default function EstimasiBiayaTindakanPage() {
                     <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kelas pasien</label><Input readOnly value={formData.kelas || '-'} className="bg-muted/30" data-testid="text-patient-class" /></div>
                     <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Penjamin</label><Input readOnly value={formData.penjamin || '-'} className="bg-muted/30" data-testid="text-patient-payer" /></div>
                     <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Diagnosis utama</label><Input readOnly value={formData.diagnosis || '-'} className="bg-muted/30" data-testid="text-patient-diagnosis" /></div>
-                    <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Dokter operator</label><Input readOnly={!canEdit} value={formData.dokterOperator || ''} onChange={(event) => updateForm('dokterOperator', event.target.value)} placeholder="Opsional" data-testid="input-doctor" /></div>
+                    <div><label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">DPJP</label><Input readOnly value={formData.dokterOperator || '-'} className="bg-muted/30" placeholder="Mengikuti data pasien" data-testid="input-doctor" /></div>
                   </div>
                 </CardContent>
               </Card>
@@ -1026,7 +1024,7 @@ export default function EstimasiBiayaTindakanPage() {
                       <div key={`${master.id}-${master.kelasTarif}`} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{master.orderItem}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">{master.orderItemCode || master.itpRowId || 'Tanpa kode'} · {master.jenisTarif || 'Master Tarif'} · {fmtRp(master.price)}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{master.jenisTarif || 'Master Tarif'} · {fmtRp(master.price)}</p>
                         </div>
                         <Button size="sm" className="shrink-0 gap-1.5" onClick={() => addTariffItem(master)} data-testid={`button-add-tariff-${master.id}`}><Plus className="h-3.5 w-3.5" /> Tambah</Button>
                       </div>
@@ -1037,13 +1035,12 @@ export default function EstimasiBiayaTindakanPage() {
                   <table className="w-full min-w-[850px] text-sm">
                     <thead className="bg-muted/45">
                       <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                        <th className="w-36 px-4 py-3">Kode</th><th className="px-4 py-3">Nama item</th><th className="w-24 px-4 py-3 text-right">Qty</th><th className="w-36 px-4 py-3 text-right">Harga</th><th className="w-40 px-4 py-3 text-right">Subtotal</th><th className="w-28 px-4 py-3 text-center">Aksi</th>
+                        <th className="px-4 py-3">Nama item</th><th className="w-24 px-4 py-3 text-right">Qty</th><th className="w-36 px-4 py-3 text-right">Harga</th><th className="w-40 px-4 py-3 text-right">Subtotal</th><th className="w-28 px-4 py-3 text-center">Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
                       {formData.items?.length ? formData.items.map((item, index) => (
                         <tr key={item.id} className="border-t" data-testid={`row-estimasi-item-${item.id}`}>
-                          <td className="px-4 py-3 align-top text-xs text-muted-foreground">{item.kodeTarif || '-'}</td>
                           <td className="px-4 py-3 align-top"><p className="font-medium">{item.namaItem}</p><p className="mt-1 text-xs text-muted-foreground">{item.kategori} · {item.satuan}</p></td>
                           <td className="px-4 py-3 align-top">{canEdit ? <Input type="number" min={1} value={item.qty} onChange={(event) => updateItem(index, 'qty', event.target.value)} className="h-8 text-right" data-testid={`input-qty-${item.id}`} /> : <p className="text-right">{item.qty}</p>}</td>
                           <td className="px-4 py-3 text-right align-top tabular-nums text-muted-foreground">{fmtRp(item.harga)}</td>
@@ -1052,11 +1049,11 @@ export default function EstimasiBiayaTindakanPage() {
                             {canEdit && <><Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === 0} onClick={() => moveItem(index, -1)} title="Pindah ke atas" data-testid={`button-move-up-${item.id}`}><ArrowUp className="h-3.5 w-3.5" /></Button><Button variant="ghost" size="icon" className="h-7 w-7" disabled={index === (formData.items?.length || 1) - 1} onClick={() => moveItem(index, 1)} title="Pindah ke bawah" data-testid={`button-move-down-${item.id}`}><ArrowDown className="h-3.5 w-3.5" /></Button><Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => removeItem(index)} title="Hapus item" data-testid={`button-remove-item-${item.id}`}><Trash2 className="h-3.5 w-3.5" /></Button></>}
                           </div></td>
                         </tr>
-                      )) : <tr><td colSpan={6} className="px-5 py-14 text-center text-sm text-muted-foreground"><ClipboardList className="mx-auto mb-2 h-7 w-7 text-primary/50" />Belum ada item. Cari Master Tarif di kolom atas untuk menambahkan.</td></tr>}
+                       )) : <tr><td colSpan={5} className="px-5 py-14 text-center text-sm text-muted-foreground"><ClipboardList className="mx-auto mb-2 h-7 w-7 text-primary/50" />Belum ada item. Cari Master Tarif di kolom atas untuk menambahkan.</td></tr>}
                     </tbody>
                     <tfoot className="bg-primary/[0.045]">
-                      {Object.entries(categoryTotals).map(([category, categoryTotal]) => <tr key={category} className="border-t border-primary/10"><td colSpan={4} className="px-4 py-2 text-right text-xs font-semibold text-muted-foreground">Subtotal {category}</td><td className="px-4 py-2 text-right text-sm font-semibold tabular-nums">{fmtRp(categoryTotal)}</td><td /></tr>)}
-                      <tr className="border-t border-primary/15"><td colSpan={4} className="px-4 py-4 text-right text-sm font-bold uppercase tracking-wide text-primary">Total estimasi</td><td className="px-4 py-4 text-right text-xl font-bold tabular-nums text-primary" data-testid="text-total-estimasi">{fmtRp(total)}</td><td /></tr>
+                       {Object.entries(categoryTotals).map(([category, categoryTotal]) => <tr key={category} className="border-t border-primary/10"><td colSpan={3} className="px-4 py-2 text-right text-xs font-semibold text-muted-foreground">Subtotal {category}</td><td className="px-4 py-2 text-right text-sm font-semibold tabular-nums">{fmtRp(categoryTotal)}</td><td /></tr>)}
+                       <tr className="border-t border-primary/15"><td colSpan={3} className="px-4 py-4 text-right text-sm font-bold uppercase tracking-wide text-primary">Total estimasi</td><td className="px-4 py-4 text-right text-xl font-bold tabular-nums text-primary" data-testid="text-total-estimasi">{fmtRp(total)}</td><td /></tr>
                     </tfoot>
                   </table>
                 </div>

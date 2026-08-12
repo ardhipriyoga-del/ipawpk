@@ -10,7 +10,13 @@
  */
 
 import { getDB } from './db';
-import { parseInpatientHTML, parseIGDHTML, RawInpatientPatient, RawIGDPatient } from './trakcareParser';
+import {
+  parseInpatientHTML,
+  parseIGDHTML,
+  parseIGDWardHTML,
+  RawInpatientPatient,
+  RawIGDPatient,
+} from './trakcareParser';
 import { apiUrl, hasApiProxy, hasTrakCareProxy } from './apiConfig';
 import { normalizeTrakCareBirthDate } from './trakcareDate';
 
@@ -318,6 +324,39 @@ export async function fetchIGDData(url: string): Promise<RawIGDPatient[]> {
   console.log('[TrakCare] Tidak ada proxy — mencoba direct fetch IGD dari browser...');
   const html = await fetchDirectWithTimeout(url);
   return enrichTrakCareBirthDates(parseIGDHTML(html));
+}
+
+/**
+ * Fetch the complete IGD Ward feed.
+ *
+ * Unlike fetchIGDData(), this intentionally does not filter by transfer timer.
+ * It uses the same /igd-ward proxy and parser as the IGD Ward page, so the
+ * estimation picker contains every patient currently visible in IGD Ward.
+ */
+export async function fetchIGDWardData(url: string): Promise<RawIGDPatient[]> {
+  const offline = isOfflineMode();
+
+  if (hasApiProxy() || (offline && hasTrakCareProxy())) {
+    try {
+      const res = await fetchViaProxy('igd-ward', url);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error ?? `HTTP ${res.status}`);
+      }
+      const body = await res.json();
+      if (Array.isArray(body?.patients)) return enrichTrakCareBirthDates(body.patients);
+      if (typeof body?.html === 'string') {
+        return enrichTrakCareBirthDates(parseIGDWardHTML(body.html));
+      }
+      return [];
+    } catch (error) {
+      if (!offline) throw error;
+      console.warn('[TrakCare] Bridge lokal IGD Ward tidak tersedia; mencoba akses langsung.', error);
+    }
+  }
+
+  const html = await fetchDirectWithTimeout(url);
+  return enrichTrakCareBirthDates(parseIGDWardHTML(html));
 }
 
 export type { RawInpatientPatient, RawIGDPatient };
