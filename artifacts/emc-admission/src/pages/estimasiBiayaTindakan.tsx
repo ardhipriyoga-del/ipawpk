@@ -667,11 +667,11 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setTextColor(...ink);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
-    pdf.text('Konfirmasi Tindakan Medis', 16, 15);
+    pdf.text('Konfirmasi Tindakan Medis', 105, 15, { align: 'center' });
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8.5);
     pdf.setTextColor(...muted);
-    pdf.text('Rincian tindakan dan perkiraan biaya', 16, 23);
+    pdf.text('Rincian tindakan dan perkiraan biaya', 105, 23, { align: 'center' });
 
     pdf.setDrawColor(...border);
     pdf.setLineWidth(0.25);
