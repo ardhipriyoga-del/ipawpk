@@ -679,34 +679,34 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setTextColor(...teal);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
-    pdf.text('DATA PASIEN', 16, 46);
+    pdf.text('DATA PASIEN', 16, 44);
 
     const drawField = (label: string, value: string, x: number, y: number, width: number) => {
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(6.8);
+      pdf.setFontSize(6.2);
       pdf.setTextColor(...muted);
       pdf.text(label.toUpperCase(), x, y);
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.5);
+      pdf.setFontSize(7.8);
       pdf.setTextColor(...ink);
       const lines = pdf.splitTextToSize(value || '-', width);
-      pdf.text(lines[0] || '-', x, y + 5);
+      pdf.text(lines[0] || '-', x, y + 4.2);
     };
 
-    drawField('Nama pasien', record.namaPasien, 16, 54, 82);
-    drawField('No. RM', record.noRM, 108, 54, 34);
-    drawField('Episode', record.episodeNo || '-', 151, 54, 38);
-    drawField('Ruangan', record.ruangan || '-', 16, 68, 48);
-    drawField('Penjamin', record.penjamin || '-', 72, 68, 50);
-    drawField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 130, 68, 59);
-    drawField('Tindakan', record.tindakan || '-', 16, 81, 82);
-    drawField('DPJP', record.dokterOperator || '-', 108, 81, 52);
-    drawField('Tanggal', formatDate(record.updatedAt), 166, 81, 23);
+    drawField('Nama pasien', record.namaPasien, 16, 51, 55);
+    drawField('No. RM', record.noRM, 82, 51, 48);
+    drawField('Episode', record.episodeNo || '-', 144, 51, 50);
+    drawField('Ruangan', record.ruangan || '-', 16, 62, 55);
+    drawField('Penjamin', record.penjamin || '-', 82, 62, 55);
+    drawField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 144, 62, 50);
+    drawField('Tindakan', record.tindakan || '-', 16, 73, 55);
+    drawField('DPJP', record.dokterOperator || '-', 82, 73, 55);
+    drawField('Tanggal', formatDate(record.updatedAt), 144, 73, 50);
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(...teal);
-    pdf.text('RINCIAN TINDAKAN', 16, 98);
+    pdf.text('RINCIAN TINDAKAN', 16, 88);
 
     const tableRows = record.items.map((item) => [
       item.namaItem,
@@ -715,7 +715,7 @@ export default function EstimasiBiayaTindakanPage() {
       fmtRp(item.subtotal ?? item.qty * item.harga),
     ]);
     autoTable(pdf, {
-      startY: 102,
+      startY: 92,
       head: [['Rincian item', 'Qty', 'Harga satuan', 'Subtotal']],
       body: tableRows,
       theme: 'plain',
@@ -742,7 +742,7 @@ export default function EstimasiBiayaTindakanPage() {
       margin: { left: 16, right: 16 },
     });
 
-    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 102) + 9;
+    let y = ((pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 92) + 9;
     const ensureSpace = (height: number) => {
       if (y + height > 268) {
         pdf.addPage();
