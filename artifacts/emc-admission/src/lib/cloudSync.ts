@@ -1,5 +1,6 @@
 import {
   getDB,
+  type Pending,
   type SyncOutboxAction,
   type SyncOutboxEntry,
   type RestorePoint,
@@ -278,6 +279,81 @@ export async function flushSyncOutbox(): Promise<void> {
     outboxSyncInFlight = null;
   });
   return outboxSyncInFlight;
+}
+
+/**
+ * Pull only the shared Pending store for LocalDB-first workstations.
+ *
+ * This is intentionally not a full Cloud restore: each workstation keeps its
+ * local database as the primary workspace. A Cloud record can replace a local
+ * record only when it is newer and the local record is not waiting in the
+ * durable outbox. Local-only records are retained.
+ */
+export async function syncPendingsFromCloud(): Promise<boolean> {
+  if (!isBrowserOnline()) return false;
+
+  const cloudUrl = await getCloudApiUrl();
+  const requestUrl = hasApiProxy()
+    ? apiUrl(`/api/cloud/store?url=${encodeURIComponent(cloudUrl)}&store=pendings`)
+    : `${cloudUrl}?action=readStore&apiKey=${encodeURIComponent(API_KEY)}&store=pendings`;
+  const response = await fetchWithTimeout(requestUrl, {
+    method: 'GET',
+    headers: { Accept: 'application/json, text/plain, */*' },
+    cache: 'no-store',
+  }, 30_000);
+
+  let json: any = null;
+  try {
+    json = await response.json();
+  } catch {
+    // The error below provides the HTTP status for non-JSON responses.
+  }
+  if (!response.ok || json?.success === false) {
+    throw new Error(json?.error || `Cloud merespons HTTP ${response.status}`);
+  }
+
+  const cloudPendings = Array.isArray(json?.records)
+    ? json.records.filter((record: any) => record && typeof record.id === 'string')
+    : [];
+  const db = await getDB();
+  const [localPendings, outbox] = await Promise.all([
+    db.getAll('pendings'),
+    db.getAll('syncOutbox'),
+  ]);
+  const protectedKeys = new Set(
+    outbox
+      .filter(entry => entry.store === 'pendings')
+      .map(entry => entry.action === 'upsertRecord'
+        ? String(entry.record?.id ?? '')
+        : String(entry.key ?? ''))
+      .filter(Boolean),
+  );
+  const localByKey = new Map(localPendings.map(record => [String(record.id), record]));
+  const updates: Pending[] = [];
+
+  for (const cloudRecord of cloudPendings as Pending[]) {
+    const key = String(cloudRecord.id);
+    if (protectedKeys.has(key)) continue;
+    const localRecord = localByKey.get(key);
+    const localUpdatedAt = Number(localRecord?.updatedAt) || 0;
+    const cloudUpdatedAt = Number(cloudRecord.updatedAt) || Number(cloudRecord.createdAt) || 0;
+    if (!localRecord || cloudUpdatedAt >= localUpdatedAt) {
+      updates.push(cloudRecord);
+    }
+  }
+
+  if (updates.length > 0) {
+    const tx = db.transaction('pendings', 'readwrite');
+    for (const record of updates) {
+      await tx.store.put(record);
+    }
+    await tx.done;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ipaw:pendings-cloud-refreshed'));
+    }
+  }
+
+  return updates.length > 0;
 }
 
 // ── Baca URL GAS dari settings (dengan fallback ke DEFAULT) ───────────────────

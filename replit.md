@@ -37,7 +37,7 @@ The app uses the configured `SESSION_SECRET` for server session support when nee
 ## Architecture decisions
 
 - V1 (`ipaw.html` and the regular web app) treats the Google Apps Script Spreadsheet as the online source of truth; IndexedDB is refreshed from Cloud and retained as a temporary cache/offline fallback.
-- V2 (`ipawv2.html`) treats IndexedDB as the primary local database. Local changes remain usable without a network, enter the durable backup queue, and are sent to Cloud in the background when connectivity returns. Cloud restore is explicit/manual so it cannot silently overwrite local work.
+- V2 (`ipawv2.html`) treats IndexedDB as the primary local database. Local changes remain usable without a network, enter the durable backup queue, and are sent to Cloud in the background when connectivity returns. A full Cloud restore is explicit/manual, while newer Pending records may be refreshed safely without overwriting local changes that are still queued.
 - The browser uses hash navigation so the standalone `file://` distribution can navigate without a web server.
 - Cloud data uses the existing Google Apps Script Spreadsheet endpoint. The Express API provides a safer proxy path where available, and row-level `readStore`/`upsertRecord`/`deleteRecord` operations are additive to the existing full snapshot `save`/`restore` contract.
 - KTM rows match existing inpatient records by normalized patient name plus episode number; KTM does not create new patients.

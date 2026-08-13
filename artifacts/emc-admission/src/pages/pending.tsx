@@ -14,6 +14,7 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { getCurrentShift, generateUUID } from '../lib/auth';
+import { enqueueCloudRecordMutation } from '../lib/cloudSync';
 import { EpisodeLink } from '@/components/EpisodeLink';
 import { findMatchingPatient, getPatientDisplayName } from '../lib/patientIdentity';
 import { formatDate, formatDateTime } from '../lib/utils';
@@ -83,6 +84,12 @@ export default function PendingPage() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  useEffect(() => {
+    const handleCloudRefresh = () => { void loadData(); };
+    window.addEventListener('ipaw:pendings-cloud-refreshed', handleCloudRefresh);
+    return () => window.removeEventListener('ipaw:pendings-cloud-refreshed', handleCloudRefresh);
+  }, [loadData]);
+
   // Patient search for add modal
   useEffect(() => {
     if (!patientSearch.trim()) { setPatientResults([]); return; }
@@ -123,6 +130,11 @@ export default function PendingPage() {
       }];
     }
     await db.put('pendings', updated);
+    try {
+      await enqueueCloudRecordMutation('upsertRecord', 'pendings', 'id', { record: updated });
+    } catch {
+      toast.warning('Status tersimpan di perangkat, tetapi belum masuk antrean Cloud.');
+    }
     toast.success('Status diubah ke Diproses');
     loadData();
   };
@@ -143,6 +155,11 @@ export default function PendingPage() {
       }],
     };
     await db.put('pendings', updated);
+    try {
+      await enqueueCloudRecordMutation('upsertRecord', 'pendings', 'id', { record: updated });
+    } catch {
+      toast.warning('Penyelesaian tersimpan di perangkat, tetapi belum masuk antrean Cloud.');
+    }
     toast.success('Pending berhasil diselesaikan');
     setIsResolveOpen(false);
     setKomentar('');
@@ -193,6 +210,11 @@ export default function PendingPage() {
         updatedAt: now,
       };
       await db.put('pendings', pending);
+      try {
+        await enqueueCloudRecordMutation('upsertRecord', 'pendings', 'id', { record: pending });
+      } catch {
+        toast.warning('Pending tersimpan di perangkat, tetapi belum masuk antrean Cloud.');
+      }
       toast.success('Pending berhasil ditambahkan');
       setIsAddOpen(false);
       resetAddForm();

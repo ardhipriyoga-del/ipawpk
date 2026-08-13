@@ -3,7 +3,13 @@ import { useLocation } from 'wouter';
 import { getDB } from '../lib/db';
 import { ensureDefaultAdmin, initDefaultSettingsAndAdmin } from '../lib/auth';
 import { writeLog } from '../lib/writeLog';
-import { backupCloud, isOfflineMode, restoreCloud, startBackgroundBackupSync } from '../lib/cloudSync';
+import {
+  backupCloud,
+  isOfflineMode,
+  restoreCloud,
+  startBackgroundBackupSync,
+  syncPendingsFromCloud,
+} from '../lib/cloudSync';
 import { isLocalFirstMode } from '../lib/storageMode';
 import { hasApiProxy } from '../lib/apiConfig';
 import { getBackendSession, logoutFromBackend } from '../lib/authApi';
@@ -55,7 +61,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           // A downloaded ipaw.html shows immediately, but login itself still
           // uses the local replica in local-first mode. Cloud restore is an
           // optional manual recovery action and must not replace local work.
+          // Refresh only the shared Pending store with newer Cloud records so
+          // another workstation can see completed handovers without a full
+          // destructive restore.
           setCloudRestoreState('local');
+          if (localFirst) {
+            void syncPendingsFromCloud().catch(error => {
+              console.warn('[Auth] Pending Cloud refresh failed:', error);
+            });
+          }
           return;
         }
         try {
@@ -173,6 +187,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       loginAt: Date.now(),
       lastActivity: Date.now()
     }));
+    if (isLocalFirstMode() && !isOfflineMode()) {
+      void syncPendingsFromCloud().catch(error => {
+        console.warn('[Auth] Pending Cloud refresh after login failed:', error);
+      });
+    }
   };
 
   const logout = async () => {
@@ -201,15 +220,18 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         console.warn('[Auth] Logout activity log failed:', error);
       }
 
-      // Start the backup but do not hold logout open for a large snapshot.
-      // AuthProvider remains mounted on the login route, so the background
-      // worker and the in-flight chunk uploads continue after session cleanup.
-      void startupRestoreReady.current
-        .catch(() => undefined)
-        .then(() => backupCloud())
-        .catch((error) => {
-          console.warn('[Auth] Background logout cloud backup failed:', error);
-        });
+      // Wait for the logout backup before changing route. Local-first mode uses
+      // separate IndexedDB databases per workstation, so this is the last
+      // reliable opportunity to send a completed pending record to Cloud
+      // before the user opens the app on another computer.
+      try {
+        await startupRestoreReady.current.catch(() => undefined);
+        await backupCloud();
+      } catch (error) {
+        // Keep the local logout usable even when Cloud is unreachable. The
+        // durable pending marker/outbox will retry while the app remains open.
+        console.warn('[Auth] Logout cloud backup failed:', error);
+      }
     } finally {
       setUser(null);
       localStorage.removeItem('emc_session');
