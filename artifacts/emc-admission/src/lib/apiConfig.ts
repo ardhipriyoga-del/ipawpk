@@ -26,6 +26,141 @@ declare global {
   var __IPAW_OFFLINE_API_BASE__: string | undefined;
   // Local PowerShell bridge used only by the offline Operating Theatre launcher.
   var __IPAW_OFFLINE_OT_PROXY_BASE__: string | undefined;
+  // Set by ipawv3.html when the bundle is hosted by Google Apps Script.
+  var __IPAW_GAS_HOSTED__: boolean | undefined;
+  // Optional runtime override for the GAS deployment URL used by ipawv3.
+  var __IPAW_GAS_API_URL__: string | undefined;
+}
+
+/**
+ * The single default Google Apps Script Web App deployment URL.
+ *
+ * Keep this as the only source-level GAS URL. The user can still change the
+ * active Cloud URL from Settings; direct GAS requests pass that value to
+ * apiRequest() as an explicit base URL.
+ */
+export const GAS_API_URL =
+  'https://script.google.com/macros/s/AKfycbzAnMrxuit5itGRjFMuHy94pEGFBnA_RVKowtQCRJX_OotdaKBwayy5Tuq8-s-K94QUdA/exec';
+
+/** Enable safe request/response diagnostics for GAS-hosted/offline builds. */
+export const API_DEBUG = true;
+
+const GAS_REQUEST_TIMEOUT_MS = 60_000;
+
+export interface ApiRequestOptions extends RequestInit {
+  timeoutMs?: number;
+  debugLabel?: string;
+}
+
+export interface ApiRequestResult<T = unknown> {
+  response: Response;
+  data: T;
+}
+
+function sanitizeForLog(value: unknown, key = ''): unknown {
+  if (/(password|token|secret|apikey|authorization|credential|hash)/i.test(key)) {
+    return '[REDACTED]';
+  }
+  if (Array.isArray(value)) return value.map(item => sanitizeForLog(item));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([entryKey, entryValue]) => [
+        entryKey,
+        sanitizeForLog(entryValue, entryKey),
+      ]),
+    );
+  }
+  return value;
+}
+
+function safeGasUrl(baseUrl: string): URL {
+  const normalized = baseUrl.trim();
+  if (!normalized || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/i.test(normalized)) {
+    throw new Error('URL GAS tidak valid. Gunakan URL Web App deployment yang berakhiran /exec.');
+  }
+  return new URL(normalized);
+}
+
+/**
+ * Centralized GET/POST client for direct Google Apps Script requests.
+ *
+ * The helper intentionally returns both the native Response and parsed JSON
+ * so callers can preserve their existing success handling without duplicating
+ * timeout, parsing, and diagnostics logic.
+ */
+export async function apiRequest<T = any>(
+  endpoint: string,
+  options: ApiRequestOptions = {},
+  baseUrl = GAS_API_URL,
+): Promise<ApiRequestResult<T>> {
+  const { timeoutMs = GAS_REQUEST_TIMEOUT_MS, debugLabel = endpoint, ...requestInit } = options;
+  const target = new URL(endpoint, safeGasUrl(baseUrl)).toString();
+  const method = (requestInit.method ?? 'GET').toUpperCase();
+  const headers = new Headers(requestInit.headers);
+  if (method !== 'GET' && requestInit.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  headers.set('Accept', headers.get('Accept') || 'application/json');
+
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (API_DEBUG) {
+    const debugUrl = new URL(target);
+    for (const key of ['apiKey', 'token', 'access_token']) {
+      if (debugUrl.searchParams.has(key)) debugUrl.searchParams.set(key, '[REDACTED]');
+    }
+    console.log(`[GAS API][${debugLabel}] request`, {
+      url: debugUrl.toString(),
+      method,
+    });
+  }
+
+  try {
+    const response = await fetch(target, {
+      ...requestInit,
+      headers,
+      signal: controller.signal,
+    });
+    const raw = await response.text();
+    let data: T;
+    try {
+      data = (raw ? JSON.parse(raw) : null) as T;
+    } catch (error) {
+      const parseError = new Error(
+        `Respons GAS bukan JSON yang valid (HTTP ${response.status}).`,
+      );
+      console.error(`[GAS API][${debugLabel}] response parse error`, error);
+      throw parseError;
+    }
+
+    if (API_DEBUG) {
+      console.log(`[GAS API][${debugLabel}] response`, {
+        status: response.status,
+        ok: response.ok,
+        json: sanitizeForLog(data),
+      });
+    }
+    if (!response.ok) {
+      throw new Error(
+        (data as any)?.error || `GAS merespons HTTP ${response.status}.`,
+      );
+    }
+    if ((data as any)?.success === false) {
+      throw new Error((data as any)?.error || 'GAS menolak permintaan.');
+    }
+    return { response, data };
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      const timeoutError = new Error(`Request ke GAS timeout setelah ${timeoutMs}ms.`);
+      timeoutError.name = 'TimeoutError';
+      console.error(`[GAS API][${debugLabel}] fetch error`, timeoutError);
+      throw timeoutError;
+    }
+    console.error(`[GAS API][${debugLabel}] fetch error`, error);
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 function getStandaloneQueryOverride(name: 'apiProxy' | 'otProxy'): string {
@@ -138,6 +273,15 @@ export function getOfflineOperatingTheatreProxyBase(): string {
  * Sekarang menggunakan build-time constant __IS_REPLIT__ yang di-inject vite.
  */
 export function hasApiProxy(): boolean {
+  // GAS-hosted V3 uses the same deployment as the Cloud endpoint. It must not
+  // inherit the Replit build flag and try to call a non-existent /api route.
+  if (
+    typeof globalThis !== 'undefined' &&
+    globalThis.__IPAW_GAS_HOSTED__ === true
+  ) {
+    return false;
+  }
+
   // Explicit external API server (misal Railway/Render)
   if (getApiBaseUrl() !== '') return true;
 

@@ -11,7 +11,7 @@ import {
   withDatabaseMutationSuppressed,
   type DatabaseMutation,
 } from './db';
-import { activateOfflineBridge, apiUrl, hasApiProxy } from './apiConfig';
+import { activateOfflineBridge, apiRequest, apiUrl, GAS_API_URL, hasApiProxy } from './apiConfig';
 import {
   DEFAULT_ADMIN_PASSWORD_HASH,
   DEFAULT_ADMIN_USERNAME,
@@ -22,8 +22,7 @@ import { isLocalFirstMode } from './storageMode';
 // ── Constants ──────────────────────────────────────────────────────────────────
 
 // URL default Google Apps Script — dapat diubah via Pengaturan > Backup & Restore
-export const DEFAULT_CLOUD_API =
-  'https://script.google.com/macros/s/AKfycbzAnMrxuit5itGRjFMuHy94pEGFBnA_RVKowtQCRJX_OotdaKBwayy5Tuq8-s-K94QUdA/exec';
+export const DEFAULT_CLOUD_API = GAS_API_URL;
 
 const LEGACY_CLOUD_APIS = new Set([
   'https://script.google.com/macros/s/AKfycbyuJjKjo6_MOyW8z2Yk56yh4Zm_6wzGgm_f2dlNqzSiWzi5cax5L2QoMYYURqU0qWfk/exec',
@@ -261,33 +260,45 @@ export async function enqueueCloudRecordMutation(
 
 async function sendOutboxEntry(entry: SyncOutboxEntry): Promise<void> {
   const cloudUrl = await getCloudApiUrl();
-  const requestUrl = hasApiProxy()
-    ? apiUrl(`/api/cloud/record?url=${encodeURIComponent(cloudUrl)}`)
-    : cloudUrl;
-  const response = await fetchWithTimeout(requestUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': hasApiProxy() ? 'application/json' : 'text/plain;charset=utf-8',
-      Accept: 'application/json, text/plain, */*',
-    },
-    body: JSON.stringify({
-      action: entry.action,
-      apiKey: API_KEY,
-      store: entry.store,
-      keyField: entry.keyField,
-      ...(entry.action === 'upsertRecord'
-        ? { record: entry.record }
-        : { key: String(entry.key) }),
-    }),
-  }, CLOUD_SYNC_TIMEOUT_MS);
   let json: any = null;
-  try {
-    json = await response.json();
-  } catch {
-    // parse below as a normal HTTP failure
+  const payload = {
+    action: entry.action,
+    apiKey: API_KEY,
+    store: entry.store,
+    keyField: entry.keyField,
+    ...(entry.action === 'upsertRecord'
+      ? { record: entry.record }
+      : { key: String(entry.key) }),
+  };
+
+  if (hasApiProxy()) {
+    const requestUrl = apiUrl(`/api/cloud/record?url=${encodeURIComponent(cloudUrl)}`);
+    const response = await fetchWithTimeout(requestUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/plain, */*',
+      },
+      body: JSON.stringify(payload),
+    }, CLOUD_SYNC_TIMEOUT_MS);
+    try {
+      json = await response.json();
+    } catch {
+      // parse below as a normal HTTP failure
+    }
+    if (!response.ok) {
+      throw new Error(json?.error || `Server merespons HTTP ${response.status}`);
+    }
+  } else {
+    json = (await apiRequest('', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: CLOUD_SYNC_TIMEOUT_MS,
+      debugLabel: `record/${entry.action}`,
+    }, cloudUrl)).data;
   }
-  if (!response.ok || json?.success === false) {
-    throw new Error(json?.error || `GAS merespons HTTP ${response.status}`);
+  if (json?.success === false) {
+    throw new Error(json?.error || 'GAS menolak perubahan data.');
   }
 }
 
@@ -376,23 +387,38 @@ async function reconcilePendingsFromCloud(): Promise<boolean> {
   await flushSyncOutbox();
 
   const cloudUrl = await getCloudApiUrl();
-  const requestUrl = hasApiProxy()
-    ? apiUrl(`/api/cloud/store?url=${encodeURIComponent(cloudUrl)}&store=pendings`)
-    : `${cloudUrl}?action=readStore&apiKey=${encodeURIComponent(API_KEY)}&store=pendings`;
-  const response = await fetchWithTimeout(requestUrl, {
-    method: 'GET',
-    headers: { Accept: 'application/json, text/plain, */*' },
-    cache: 'no-store',
-  }, CLOUD_SYNC_TIMEOUT_MS);
-
   let json: any = null;
-  try {
-    json = await response.json();
-  } catch {
-    // The error below provides the HTTP status for non-JSON responses.
+  if (hasApiProxy()) {
+    const requestUrl = apiUrl(
+      `/api/cloud/store?url=${encodeURIComponent(cloudUrl)}&store=pendings`,
+    );
+    const response = await fetchWithTimeout(requestUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json, text/plain, */*' },
+      cache: 'no-store',
+    }, CLOUD_SYNC_TIMEOUT_MS);
+    try {
+      json = await response.json();
+    } catch {
+      // The error below provides the HTTP status for non-JSON responses.
+    }
+    if (!response.ok) {
+      throw new Error(json?.error || `Server merespons HTTP ${response.status}`);
+    }
+  } else {
+    json = (await apiRequest(
+      `?action=readStore&apiKey=${encodeURIComponent(API_KEY)}&store=pendings`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        timeoutMs: CLOUD_SYNC_TIMEOUT_MS,
+        debugLabel: 'readStore/pendings',
+      },
+      cloudUrl,
+    )).data;
   }
-  if (!response.ok || json?.success === false) {
-    throw new Error(json?.error || `Cloud merespons HTTP ${response.status}`);
+  if (json?.success === false) {
+    throw new Error(json?.error || 'Cloud menolak pembacaan data.');
   }
 
   const cloudPendings = Array.isArray(json?.records)
@@ -700,15 +726,20 @@ async function sendCloudBackupOperation(
   timeoutMs = CLOUD_BACKUP_CHUNK_TIMEOUT,
 ): Promise<any> {
   const body = JSON.stringify(payload);
-  const requestUrl = hasApiProxy()
-    ? apiUrl(`/api/cloud/backup?url=${encodeURIComponent(cloudUrl)}`)
-    : cloudUrl;
+  if (!hasApiProxy()) {
+    return (await apiRequest('', {
+      method: 'POST',
+      body,
+      timeoutMs,
+      debugLabel: `backup/${String(payload.action)}`,
+    }, cloudUrl)).data;
+  }
+
+  const requestUrl = apiUrl(`/api/cloud/backup?url=${encodeURIComponent(cloudUrl)}`);
   logRequest(`backup/${String(payload.action)}`, requestUrl);
   const response = await fetchWithTimeout(requestUrl, {
     method: 'POST',
-    headers: {
-      'Content-Type': hasApiProxy() ? 'application/json' : 'text/plain;charset=utf-8',
-    },
+    headers: { 'Content-Type': 'application/json' },
     body,
   }, timeoutMs);
   logResponse(`backup/${String(payload.action)}`, response.status, response.ok);
@@ -950,29 +981,23 @@ export const checkCloudStatus = async (): Promise<'online' | 'offline'> => {
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), CLOUD_SYNC_TIMEOUT_MS);
 
-    let res: Response;
-
     if (!hasApiProxy()) {
       // Static hosting without a proxy: call GAS directly
-      const targetUrl = `${cloudUrl}?action=status&apiKey=${encodeURIComponent(API_KEY)}`;
-      logRequest('status/direct', targetUrl);
       try {
-        res = await fetch(targetUrl, { signal: ctrl.signal });
+        const json = (await apiRequest(
+          `?action=status&apiKey=${encodeURIComponent(API_KEY)}`,
+          {
+            method: 'GET',
+            timeoutMs: CLOUD_SYNC_TIMEOUT_MS,
+            debugLabel: 'status',
+          },
+          cloudUrl,
+        )).data as any;
         clearTimeout(timeout);
-        logResponse('status/direct', res.status, res.ok);
+        return json.status === 'ok' || json.success === true ? 'online' : 'offline';
       } catch (err) {
         clearTimeout(timeout);
-        logError('status/direct', err);
-        return 'offline';
-      }
-      if (!res.ok) return 'offline';
-      try {
-        const json = await res.json();
-        // GAS mengembalikan { status: 'ok' }.
-        // A reachable GAS endpoint with an application-level error is still
-        // online; the backup action will report the real error separately.
-        return json.status === 'ok' || json.success === true ? 'online' : 'offline';
-      } catch {
+        logError('status', err);
         return 'offline';
       }
     } else {
@@ -980,23 +1005,23 @@ export const checkCloudStatus = async (): Promise<'online' | 'offline'> => {
       const proxyUrl = apiUrl(`/api/cloud/status?url=${encodeURIComponent(cloudUrl)}`);
       logRequest('status/proxy', proxyUrl);
       try {
-        res = await fetch(proxyUrl, { signal: ctrl.signal });
+        const res = await fetch(proxyUrl, { signal: ctrl.signal });
         clearTimeout(timeout);
         logResponse('status/proxy', res.status, res.ok);
+        if (!res.ok) {
+          console.warn(
+            `[CloudSync][status/proxy] HTTP ${res.status} — endpoint tidak tersedia. ` +
+            'Periksa apakah API server berjalan dan VITE_API_BASE_URL sudah dikonfigurasi dengan benar.',
+          );
+          return 'offline';
+        }
+        const json = await res.json();
+        return json.online ? 'online' : 'offline';
       } catch (err) {
         clearTimeout(timeout);
         logError('status/proxy', err);
         return 'offline';
       }
-      if (!res.ok) {
-        console.warn(
-          `[CloudSync][status/proxy] HTTP ${res.status} — endpoint tidak tersedia. ` +
-          'Periksa apakah API server berjalan dan VITE_API_BASE_URL sudah dikonfigurasi dengan benar.',
-        );
-        return 'offline';
-      }
-      const json = await res.json();
-      return json.online ? 'online' : 'offline';
     }
   } catch (err) {
     logError('status', err);
@@ -1269,28 +1294,30 @@ async function performRestoreCloud(options: { timeoutMs?: number } = {}): Promis
   }
 
   // GAS doGet dengan action=restore mengembalikan data yang tersimpan
-  const restoreUrl = `${cloudUrl}?action=restore&apiKey=${API_KEY}`;
-
-  let res: Response;
+  let json: any;
 
   if (!hasApiProxy()) {
     // Static hosting without a proxy: GET directly from GAS
-    logRequest('restore/direct', restoreUrl);
     try {
-       res = await fetchWithTimeout(
-         restoreUrl,
-         { method: 'GET' },
-         timeoutMs,
-       );
-      logResponse('restore/direct', res.status, res.ok);
+      json = (await apiRequest(
+        `?action=restore&apiKey=${encodeURIComponent(API_KEY)}`,
+        {
+          method: 'GET',
+          timeoutMs,
+          debugLabel: 'restore',
+        },
+        cloudUrl,
+      )).data;
     } catch (err) {
       logError('restore/direct', err);
       throw err;
     }
   } else {
     // Mode online: lewat proxy API server
+    const restoreUrl = `${cloudUrl}?action=restore&apiKey=${API_KEY}`;
     const proxyUrl = apiUrl(`/api/cloud/restore?url=${encodeURIComponent(restoreUrl)}`);
     logRequest('restore/proxy', proxyUrl);
+    let res: Response;
     try {
        res = await fetchWithTimeout(proxyUrl, {
         method: 'GET',
@@ -1300,29 +1327,27 @@ async function performRestoreCloud(options: { timeoutMs?: number } = {}): Promis
       logError('restore/proxy', err);
       throw err;
     }
-  }
-
-  if (!res.ok) {
-    let errMsg = `Server merespons HTTP ${res.status} — data lokal tidak diubah`;
-    if (res.status === 404) {
-      errMsg =
-        `HTTP 404 — endpoint restore tidak ditemukan. ` +
-        `Pastikan API server berjalan dan VITE_API_BASE_URL dikonfigurasi. ` +
-        `URL yang dipanggil: ${res.url} — data lokal tidak diubah`;
-    } else {
-      try {
-        const j = await res.json();
-        if (j?.error) errMsg = j.error + ' — data lokal tidak diubah';
-      } catch { /* ignore */ }
+    if (!res.ok) {
+      let errMsg = `Server merespons HTTP ${res.status} — data lokal tidak diubah`;
+      if (res.status === 404) {
+        errMsg =
+          `HTTP 404 — endpoint restore tidak ditemukan. ` +
+          `Pastikan API server berjalan dan VITE_API_BASE_URL dikonfigurasi. ` +
+          `URL yang dipanggil: ${res.url} — data lokal tidak diubah`;
+      } else {
+        try {
+          const j = await res.json();
+          if (j?.error) errMsg = j.error + ' — data lokal tidak diubah';
+        } catch { /* ignore */ }
+      }
+      throw new Error(errMsg);
     }
-    throw new Error(errMsg);
-  }
 
-  let json: any;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error('Respons dari Cloud bukan JSON yang valid — data lokal tidak diubah');
+    try {
+      json = await res.json();
+    } catch {
+      throw new Error('Respons dari Cloud bukan JSON yang valid — data lokal tidak diubah');
+    }
   }
 
   if (!json?.success) {
@@ -1369,30 +1394,36 @@ export const syncUsersFromCloud = async (): Promise<void> => {
 
   try {
     const cloudUrl = await getCloudApiUrl();
-    const restoreUrl = `${cloudUrl}?action=restore&apiKey=${API_KEY}`;
-
-    const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), CLOUD_SYNC_TIMEOUT_MS);
-
-    let res: Response;
+    let json: any;
     if (!hasApiProxy()) {
-      logRequest('syncUsers/direct', restoreUrl);
-      res = await fetch(restoreUrl, { signal: ctrl.signal });
-      clearTimeout(timeout);
-      logResponse('syncUsers/direct', res.status, res.ok);
+      json = (await apiRequest(
+        `?action=restore&apiKey=${encodeURIComponent(API_KEY)}`,
+        {
+          method: 'GET',
+          timeoutMs: CLOUD_SYNC_TIMEOUT_MS,
+          debugLabel: 'syncUsers',
+        },
+        cloudUrl,
+      )).data;
     } else {
+      const restoreUrl = `${cloudUrl}?action=restore&apiKey=${API_KEY}`;
       const proxyUrl = apiUrl(`/api/cloud/restore?url=${encodeURIComponent(restoreUrl)}`);
       logRequest('syncUsers/proxy', proxyUrl);
-      res = await fetch(proxyUrl, { signal: ctrl.signal });
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), CLOUD_SYNC_TIMEOUT_MS);
+      const res = await fetch(proxyUrl, { signal: ctrl.signal });
       clearTimeout(timeout);
       logResponse('syncUsers/proxy', res.status, res.ok);
+      if (!res.ok) {
+        console.warn(`[CloudSync][syncUsers] HTTP ${res.status} — sync user dibatalkan`);
+        return;
+      }
+      try {
+        json = await res.json();
+      } catch {
+        return;
+      }
     }
-
-    if (!res.ok) {
-      console.warn(`[CloudSync][syncUsers] HTTP ${res.status} — sync user dibatalkan`);
-      return;
-    }
-    const json = await res.json();
     if (!json?.success) return;
 
     const data: Record<string, any[]> = json.data ?? json.database;

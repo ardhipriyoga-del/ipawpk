@@ -20,6 +20,7 @@
  *   POST { action: "deleteRecord", store, keyField, key, apiKey }
  *   GET  ?action=status
  *   GET  ?action=restore&apiKey=IPAW-EMC
+ *   GET  ?view=ipawv3
  */
 
 const IPAW_CONFIG = Object.freeze({
@@ -116,6 +117,14 @@ function doGet(e) {
   try {
     const params = e && e.parameter ? e.parameter : {};
     const action = String(params.action || 'status').toLowerCase();
+    const view = String(params.view || '').toLowerCase();
+
+    if (view === 'ipawv3') {
+      return HtmlService
+        .createHtmlOutputFromFile('ipawv3')
+        .setTitle('IP Admission Workspace V3')
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
 
     if (action === 'status') {
       return jsonResponse({

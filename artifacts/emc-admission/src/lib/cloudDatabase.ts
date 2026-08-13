@@ -1,4 +1,4 @@
-import { apiUrl, getApiBaseUrl, hasApiProxy } from './apiConfig';
+import { apiRequest, apiUrl, getApiBaseUrl, hasApiProxy } from './apiConfig';
 import { getCloudApiUrl } from './cloudSync';
 
 const API_KEY = 'IPAW-EMC';
@@ -61,6 +61,18 @@ export async function readCloudStore<T = any>(store: string): Promise<CloudStore
     ? apiUrl(`/api/cloud/store?url=${encodeURIComponent(cloudUrl)}&store=${encodeURIComponent(store)}`)
     : directUrl;
 
+  if (!hasApiProxy()) {
+    return (await apiRequest(
+      `?action=readStore&apiKey=${encodeURIComponent(API_KEY)}&store=${encodeURIComponent(store)}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        debugLabel: `readStore/${store}`,
+      },
+      cloudUrl,
+    )).data as CloudStoreResponse<T>;
+  }
+
   const response = await fetch(requestUrl, {
     method: 'GET',
     headers: { Accept: 'application/json, text/plain, */*' },
@@ -78,19 +90,28 @@ export async function upsertCloudRecord<T = any>(
   const requestUrl = hasApiProxy()
     ? apiUrl(`/api/cloud/record?url=${encodeURIComponent(cloudUrl)}`)
     : cloudUrl;
+  const payload = {
+    action: 'upsertRecord',
+    apiKey: API_KEY,
+    store,
+    keyField,
+    record,
+  };
+  if (!hasApiProxy()) {
+    return (await apiRequest('', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      debugLabel: `upsertRecord/${store}`,
+    }, cloudUrl)).data as CloudRecordMutationResponse<T>;
+  }
+
   const response = await fetch(requestUrl, {
     method: 'POST',
     headers: {
-      'Content-Type': hasApiProxy() ? 'application/json' : 'text/plain;charset=utf-8',
+      'Content-Type': 'application/json',
       Accept: 'application/json, text/plain, */*',
     },
-    body: JSON.stringify({
-      action: 'upsertRecord',
-      apiKey: API_KEY,
-      store,
-      keyField,
-      record,
-    }),
+    body: JSON.stringify(payload),
   });
   return parseResponse(response);
 }
@@ -104,19 +125,28 @@ export async function deleteCloudRecord(
   const requestUrl = hasApiProxy()
     ? apiUrl(`/api/cloud/record?url=${encodeURIComponent(cloudUrl)}`)
     : cloudUrl;
+  const payload = {
+    action: 'deleteRecord',
+    apiKey: API_KEY,
+    store,
+    keyField,
+    key: String(key),
+  };
+  if (!hasApiProxy()) {
+    return (await apiRequest('', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      debugLabel: `deleteRecord/${store}`,
+    }, cloudUrl)).data as CloudRecordMutationResponse;
+  }
+
   const response = await fetch(requestUrl, {
     method: 'POST',
     headers: {
-      'Content-Type': hasApiProxy() ? 'application/json' : 'text/plain;charset=utf-8',
+      'Content-Type': 'application/json',
       Accept: 'application/json, text/plain, */*',
     },
-    body: JSON.stringify({
-      action: 'deleteRecord',
-      apiKey: API_KEY,
-      store,
-      keyField,
-      key: String(key),
-    }),
+    body: JSON.stringify(payload),
   });
   return parseResponse(response);
 }

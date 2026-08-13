@@ -78,7 +78,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           // Large master-tariff snapshots can be tens of megabytes. Restore
           // stays in the background, so a longer network timeout does not
           // block local IndexedDB login.
-          await restoreCloud({ timeoutMs: 120000 });
+           await restoreCloud({ timeoutMs: 60000 });
           setCloudRestoreState('success');
         } catch (error) {
           console.warn('[Auth] Startup cloud restore failed; local data retained:', error);

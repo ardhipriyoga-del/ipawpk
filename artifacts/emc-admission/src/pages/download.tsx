@@ -9,6 +9,7 @@ export default function DownloadPage() {
   const htmlFileUrl = `${import.meta.env.BASE_URL}ipaw.html`;
   const htmlDownloadName = 'ipaw.html';
   const htmlV2FileUrl = `${import.meta.env.BASE_URL}ipawv2.html`;
+  const htmlV3FileUrl = `${import.meta.env.BASE_URL}ipawv3.html`;
   const htmlV2DownloadName = 'ipawv2.html';
   const batV2FileUrl = `${import.meta.env.BASE_URL}buka-ipawv2-offline.bat`;
   const batFileUrl  = `${import.meta.env.BASE_URL}buka-ipaw-offline.bat`;
@@ -63,6 +64,32 @@ export default function DownloadPage() {
               <Button size="lg" className="gap-2 w-full sm:w-auto">
                 <Download className="w-5 h-5" />
                 Download HTML
+              </Button>
+            </a>
+          </CardContent>
+        </Card>
+
+        <Card className="border-violet-300/70 bg-violet-50/70 dark:border-violet-700/50 dark:bg-violet-950/20">
+          <CardContent className="p-5 flex flex-col sm:flex-row items-center gap-4">
+            <div className="flex-1 space-y-1">
+              <div className="flex items-center gap-2">
+                <FileCode2 className="w-5 h-5 text-violet-600 dark:text-violet-400" />
+                <span className="font-semibold text-base">ipawv3.html</span>
+                <Badge variant="outline" className="text-xs border-violet-400 text-violet-700 dark:text-violet-300">
+                  Deploy ke GAS
+                </Badge>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Versi online self-contained untuk diunggah sebagai file HTML pada project Google Apps Script
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Tidak membutuhkan file://, launcher BAT, atau bridge offline. Pasangkan dengan kode GAS yang menyediakan view <code>?view=ipawv3</code>.
+              </p>
+            </div>
+            <a href={htmlV3FileUrl} download="ipawv3.html">
+              <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto border-violet-400 text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:border-violet-600 dark:hover:bg-violet-950">
+                <Download className="w-5 h-5" />
+                Download V3
               </Button>
             </a>
           </CardContent>

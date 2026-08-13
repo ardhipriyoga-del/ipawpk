@@ -45,8 +45,8 @@ if (/\bexport\s*\{/.test(offlineJs)) {
 // appends it, then evaluates the bundled app.
 const cssBase64 = Buffer.from(css, 'utf8').toString('base64');
 const jsBase64 = Buffer.from(offlineJs, 'utf8').toString('base64');
-function buildStandaloneHtml({ localFirst, fileName }) {
-  const bootstrap = `<script>(function(){globalThis.__IPAW_OFFLINE_API_BASE__=${JSON.stringify(offlineApiBaseUrl)};globalThis.__IPAW_OFFLINE_OT_PROXY_BASE__=${JSON.stringify(offlineOperatingTheatreProxyBase)};globalThis.__IPAW_LOCAL_FIRST__=${JSON.stringify(localFirst)};function d(s){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new TextDecoder().decode(u)}function run(){var c=document.createElement('style');c.textContent=d('${cssBase64}');document.head.appendChild(c);(0,eval)(d('${jsBase64}'))}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',run,{once:true})}else{run()}})();</script>`;
+function buildStandaloneHtml({ localFirst, gasHosted = false, fileName }) {
+  const bootstrap = `<script>(function(){globalThis.__IPAW_OFFLINE_API_BASE__=${JSON.stringify(offlineApiBaseUrl)};globalThis.__IPAW_OFFLINE_OT_PROXY_BASE__=${JSON.stringify(offlineOperatingTheatreProxyBase)};globalThis.__IPAW_LOCAL_FIRST__=${JSON.stringify(localFirst)};globalThis.__IPAW_GAS_HOSTED__=${JSON.stringify(gasHosted)};function d(s){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new TextDecoder().decode(u)}function run(){var c=document.createElement('style');c.textContent=d('${cssBase64}');document.head.appendChild(c);(0,eval)(d('${jsBase64}'))}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',run,{once:true})}else{run()}})();</script>`;
   const offlineHtml = template
     .replace(/<script[^>]+src="[^"]+"[^>]*><\/script>/, bootstrap)
     .replace(/<link rel="stylesheet"[^>]*href="[^"]+"[^>]*>/, '')
@@ -61,6 +61,7 @@ function buildStandaloneHtml({ localFirst, fileName }) {
 for (const build of [
   buildStandaloneHtml({ localFirst: false, fileName: 'ipaw.html' }),
   buildStandaloneHtml({ localFirst: true, fileName: 'ipawv2.html' }),
+  buildStandaloneHtml({ localFirst: false, gasHosted: true, fileName: 'ipawv3.html' }),
 ]) {
   await writeFile(build.sourceOutput, build.output, 'utf8');
   // Vite copies public/ before this script runs. Replace the copied file too,

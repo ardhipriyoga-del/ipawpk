@@ -1629,6 +1629,7 @@ export default function SettingsPage() {
       {activeTab === 'download' && user?.role === 'superuser' && (() => {
         const htmlFileUrl = `${import.meta.env.BASE_URL}ipaw.html`;
         const htmlV2FileUrl = `${import.meta.env.BASE_URL}ipawv2.html`;
+        const htmlV3FileUrl = `${import.meta.env.BASE_URL}ipawv3.html`;
         const batFileUrl  = `${import.meta.env.BASE_URL}buka-ipaw-offline.bat`;
         const batV2FileUrl = `${import.meta.env.BASE_URL}buka-ipawv2-offline.bat`;
         const proxyFileUrl = `${import.meta.env.BASE_URL}ipaw-offline-proxy.ps1`;
@@ -1692,6 +1693,27 @@ export default function SettingsPage() {
                   <a href={htmlV2FileUrl} download="ipawv2.html">
                     <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto border-emerald-400 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:border-emerald-600 dark:hover:bg-emerald-950">
                       <Download className="w-5 h-5" /> Download V2
+                    </Button>
+                  </a>
+                </CardContent>
+              </Card>
+
+              <Card className="border-violet-300/70 bg-violet-50/70 dark:border-violet-700/50 dark:bg-violet-950/20">
+                <CardContent className="p-5 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <FileCode2 className="w-5 h-5 text-violet-600 dark:text-violet-400" />
+                      <span className="font-semibold text-base">ipawv3.html</span>
+                      <Badge variant="outline" className="text-xs border-violet-400 text-violet-700 dark:text-violet-300">Deploy ke GAS</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">Versi online self-contained untuk diunggah sebagai file HTML pada project Google Apps Script</p>
+                    <p className="text-xs text-muted-foreground">
+                      Tidak memerlukan file://, launcher BAT, atau bridge offline. Kode GAS harus menyediakan view <code>?view=ipawv3</code>.
+                    </p>
+                  </div>
+                  <a href={htmlV3FileUrl} download="ipawv3.html">
+                    <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto border-violet-400 text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:border-violet-600 dark:hover:bg-violet-950">
+                      <Download className="w-5 h-5" /> Download V3
                     </Button>
                   </a>
                 </CardContent>
