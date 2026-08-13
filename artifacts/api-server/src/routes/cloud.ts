@@ -7,7 +7,7 @@ const router: IRouter = Router();
 async function fetchGAS(
   url: string,
   options: RequestInit,
-  timeoutMs = 22_000,
+  timeoutMs = 60_000,
 ): Promise<{ ok: boolean; status: number; body: string }> {
   const ctrl = new AbortController();
   // Ordinary chunks are small. Commit/restore can spend longer reading and
@@ -55,7 +55,7 @@ function isGoogleAuthPage(body: string, finalUrl?: string): boolean {
 async function fetchGASWithUrl(
   url: string,
   options: RequestInit,
-  timeoutMs = 22_000,
+  timeoutMs = 60_000,
 ): Promise<{ ok: boolean; status: number; body: string; finalUrl: string }> {
   const ctrl = new AbortController();
   const timeout = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -78,7 +78,7 @@ router.get("/cloud/status", async (req, res) => {
 
   try {
     const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 12_000);
+    const timeout = setTimeout(() => ctrl.abort(), 60_000);
     try {
       const r = await fetch(`${targetUrl}?action=status`, {
         method: "GET",
@@ -110,7 +110,7 @@ router.get("/cloud/status", async (req, res) => {
       const r2 = await fetch(targetUrl, {
         method: "GET",
         redirect: "follow",
-        signal: AbortSignal.timeout(10_000), // 10 s hard cap on fallback check
+        signal: AbortSignal.timeout(60_000),
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -137,7 +137,7 @@ router.get("/cloud/status", async (req, res) => {
 async function fetchGasJson(
   url: string,
   options: RequestInit,
-  timeoutMs = 30_000,
+  timeoutMs = 60_000,
 ): Promise<{ ok: boolean; status: number; body: string; finalUrl: string; json: any }> {
   const result = await fetchGASWithUrl(url, options, timeoutMs);
   let json: any = null;
@@ -339,7 +339,7 @@ router.post("/cloud/backup", async (req, res) => {
           Accept: "application/json, text/plain, */*",
         },
         body: JSON.stringify(payload),
-      }, payload.action === "saveCommit" ? 120_000 : 30_000);
+      }, 60_000);
 
       if (isGoogleAuthPage(result.body, result.finalUrl)) {
         res.status(403).json({
@@ -449,7 +449,7 @@ router.post("/cloud/backup", async (req, res) => {
   } catch (err: any) {
     const message =
       err?.name === "AbortError"
-        ? "Request ke Google Apps Script timeout (>120 detik)"
+        ? "Request ke Google Apps Script timeout (>60 detik)"
         : err?.message ?? "Unknown error";
     res.status(502).json({ error: message });
   }
@@ -489,7 +489,7 @@ router.get("/cloud/restore", async (req, res) => {
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
       },
       body: postBody,
-    }, 120_000);
+    }, 60_000);
 
     if (isGoogleAuthPage(result.body, result.finalUrl)) {
       res.status(403).json({
@@ -531,7 +531,7 @@ router.get("/cloud/restore", async (req, res) => {
   } catch (err: any) {
     const message =
       err?.name === "AbortError"
-        ? "Request ke Google Apps Script timeout (>30 detik)"
+        ? "Request ke Google Apps Script timeout (>60 detik)"
         : err?.message ?? "Unknown error";
     res.status(502).json({ error: message });
   }

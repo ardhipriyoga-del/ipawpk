@@ -36,7 +36,7 @@ export function resolveGasWebAppUrl(candidate?: string): string {
 export async function fetchGasJson(
   url: string,
   init: RequestInit,
-  timeoutMs = 30_000,
+  timeoutMs = 60_000,
 ): Promise<any> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -111,7 +111,7 @@ export async function restoreGasDatabase(
       "User-Agent": "IPAW-Replit-API/1.0",
     },
     body: JSON.stringify({ action: "restore", apiKey: getGasApiKey() }),
-  }, 120_000);
+  }, 60_000);
   const database = response.database || response.data;
   if (!database || typeof database !== "object" || Array.isArray(database)) {
     throw new Error("Respons restore Google Apps Script tidak memiliki database yang valid.");
@@ -140,7 +140,7 @@ export async function mutateGas(
       apiKey: getGasApiKey(),
       ...payload,
     }),
-  }, 120_000);
+  }, 60_000);
 }
 
 export function safeHashMatches(expected: string, actual: string): boolean {

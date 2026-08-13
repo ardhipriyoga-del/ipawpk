@@ -47,7 +47,8 @@ const NON_RESTORABLE_LOCAL_STORAGE_KEYS = new Set([
 ]);
 const CLOUD_BACKUP_ENTRY_CHUNK_SIZE = 30_000;
 const CLOUD_BACKUP_REQUEST_TARGET = 300_000;
-const CLOUD_BACKUP_CHUNK_TIMEOUT = 30_000;
+const CLOUD_SYNC_TIMEOUT_MS = 60_000;
+const CLOUD_BACKUP_CHUNK_TIMEOUT = CLOUD_SYNC_TIMEOUT_MS;
 const FULL_BACKUP_INTERVAL_MS = 5 * 60 * 1000;
 const REALTIME_SYNC_INTERVAL_MS = 15 * 1000;
 const CLOUD_BACKED_OPERATING_THEATRE_STORES = [
@@ -278,7 +279,7 @@ async function sendOutboxEntry(entry: SyncOutboxEntry): Promise<void> {
         ? { record: entry.record }
         : { key: String(entry.key) }),
     }),
-  }, 30_000);
+  }, CLOUD_SYNC_TIMEOUT_MS);
   let json: any = null;
   try {
     json = await response.json();
@@ -302,10 +303,41 @@ export async function flushSyncOutbox(): Promise<void> {
     const entries = (await db.getAll('syncOutbox')).sort(
       (a, b) => (a.id ?? 0) - (b.id ?? 0),
     );
+    const compacted = new Map<string, {
+      entry: SyncOutboxEntry;
+      supersededIds: number[];
+    }>();
     for (const entry of entries) {
+      const key = entry.action === 'upsertRecord'
+        ? entry.record?.[entry.keyField]
+        : entry.key;
+      const identity = key === undefined || key === null || String(key).trim() === ''
+        ? ''
+        : `${entry.store}\u0000${entry.keyField}\u0000${String(key)}`;
+      if (!identity || entry.id === undefined) {
+        const fallbackKey = `entry:${entry.id ?? `${entry.store}:${entry.createdAt}`}`;
+        compacted.set(fallbackKey, { entry, supersededIds: [] });
+        continue;
+      }
+      const previous = compacted.get(identity);
+      compacted.set(identity, {
+        entry,
+        supersededIds: [
+          ...(previous?.supersededIds ?? []),
+          ...(previous?.entry.id !== undefined ? [previous.entry.id] : []),
+        ],
+      });
+    }
+
+    for (const { entry, supersededIds } of [...compacted.values()].sort(
+      (a, b) => (a.entry.id ?? 0) - (b.entry.id ?? 0),
+    )) {
       try {
         await sendOutboxEntry(entry);
         if (entry.id !== undefined) await db.delete('syncOutbox', entry.id);
+        for (const id of supersededIds) {
+          await db.delete('syncOutbox', id);
+        }
       } catch (error) {
         const updated: SyncOutboxEntry = {
           ...entry,
@@ -351,7 +383,7 @@ async function reconcilePendingsFromCloud(): Promise<boolean> {
     method: 'GET',
     headers: { Accept: 'application/json, text/plain, */*' },
     cache: 'no-store',
-  }, 30_000);
+  }, CLOUD_SYNC_TIMEOUT_MS);
 
   let json: any = null;
   try {
@@ -916,7 +948,7 @@ export const checkCloudStatus = async (): Promise<'online' | 'offline'> => {
   try {
     const cloudUrl = await getCloudApiUrl();
     const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 12_000);
+    const timeout = setTimeout(() => ctrl.abort(), CLOUD_SYNC_TIMEOUT_MS);
 
     let res: Response;
 
@@ -1071,7 +1103,7 @@ const performBackupCloud = async (): Promise<void> => {
     totalChunks: batches.length,
     totalEntries,
     stores: Object.keys(database),
-  }, 120_000);
+  }, CLOUD_SYNC_TIMEOUT_MS);
 
   const db = await getDB();
   await db.put('settings', { key: 'lastCloudBackup', value: Date.now() });
@@ -1220,7 +1252,7 @@ async function discardPendingLocalChangesAfterRestore(): Promise<void> {
 // pendingCloudSync dan tidak langsung ditimpa kembali oleh worker backup.
 
 async function performRestoreCloud(options: { timeoutMs?: number } = {}): Promise<void> {
-  const timeoutMs = options.timeoutMs ?? 120_000;
+  const timeoutMs = options.timeoutMs ?? CLOUD_SYNC_TIMEOUT_MS;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error('Perangkat sedang offline; data lokal digunakan.');
   }
@@ -1340,7 +1372,7 @@ export const syncUsersFromCloud = async (): Promise<void> => {
     const restoreUrl = `${cloudUrl}?action=restore&apiKey=${API_KEY}`;
 
     const ctrl = new AbortController();
-    const timeout = setTimeout(() => ctrl.abort(), 10_000);
+    const timeout = setTimeout(() => ctrl.abort(), CLOUD_SYNC_TIMEOUT_MS);
 
     let res: Response;
     if (!hasApiProxy()) {
