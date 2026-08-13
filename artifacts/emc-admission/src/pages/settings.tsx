@@ -1632,6 +1632,7 @@ export default function SettingsPage() {
         const batFileUrl  = `${import.meta.env.BASE_URL}buka-ipaw-offline.bat`;
         const batV2FileUrl = `${import.meta.env.BASE_URL}buka-ipawv2-offline.bat`;
         const proxyFileUrl = `${import.meta.env.BASE_URL}ipaw-offline-proxy.ps1`;
+        const gasFileUrl = `${import.meta.env.BASE_URL}BackupCloudSpreadsheet.txt`;
         const steps = [
           'Pilih ipaw.html (V1) atau ipawv2.html (LocalDB-first), lalu download file HTML dan bridge yang diperlukan ke folder yang sama, misalnya D:\\IPAW\\.',
            'Gunakan buka-ipaw-offline.bat untuk V1 atau buka-ipawv2-offline.bat untuk V2. Launcher menyalakan bridge lokal agar Cloud, pasien rawat inap, IGD, KTM, Operating Theatre, dan fitur live lain memakai alur yang sama seperti versi online.',
@@ -1748,6 +1749,25 @@ export default function SettingsPage() {
                   <a href={proxyFileUrl} download="ipaw-offline-proxy.ps1">
                     <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto border-sky-400 text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:border-sky-600 dark:hover:bg-sky-950">
                       <Download className="w-5 h-5" /> Download PS1
+                    </Button>
+                  </a>
+                </CardContent>
+              </Card>
+
+              <Card className="border-violet-300/60 bg-violet-50/60 dark:border-violet-700/40 dark:bg-violet-950/20">
+                <CardContent className="p-5 flex flex-col sm:flex-row items-center gap-4">
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <FileCode2 className="w-5 h-5 text-violet-600 dark:text-violet-400" />
+                      <span className="font-semibold text-base">BackupCloudSpreadsheet.txt</span>
+                      <Badge variant="outline" className="text-xs border-violet-400 text-violet-700 dark:text-violet-300">Google Apps Script</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">Kode lengkap untuk Cloud Backup/Restore IPAW di Google Apps Script</p>
+                    <p className="text-xs text-muted-foreground">Salin seluruh isi file ke project Google Apps Script, lalu deploy sebagai Web App.</p>
+                  </div>
+                  <a href={gasFileUrl} download="BackupCloudSpreadsheet.txt">
+                    <Button size="lg" variant="outline" className="gap-2 w-full sm:w-auto border-violet-400 text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:border-violet-600 dark:hover:bg-violet-950">
+                      <Download className="w-5 h-5" /> Download GAS
                     </Button>
                   </a>
                 </CardContent>
