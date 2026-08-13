@@ -16,7 +16,7 @@ import { formatDateTime, formatDate } from '../lib/utils';
 
 const REQUIRED_COLS = ['Hospitals', 'Jenistarif', 'From Date Tarif', 'ITP RowId', 'Order Item', 'Order Item Code', 'Kelastarif', 'Price'];
 const PAGE_SIZE = 50;
-const MASTER_TARIF_CHANGED_EVENT = 'ipaw:master-estimasi-changed';
+const MASTER_TARIF_CHANGED_EVENT = 'ipaw:master-tarif-changed';
 
 const normalizeHeader = (value: unknown) =>
   String(value ?? '')

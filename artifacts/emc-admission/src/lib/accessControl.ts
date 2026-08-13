@@ -44,7 +44,6 @@ export type SettingsTab =
   | 'app'
   | 'backup'
   | 'masterTarif'
-  | 'masterEstimasi'
   | 'masterChecklist'
   | 'sinkronisasi'
   | 'integrasiTrakCare'

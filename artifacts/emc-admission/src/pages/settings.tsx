@@ -37,7 +37,6 @@ import MasterTarifContent from './masterTarif';
 import BillingRuleSettings from './billingRuleSettings';
 import TemplatePesanKasirContent from './templatePesanKasir';
 import MasterChecklistPasien from '../components/MasterChecklistPasien';
-import MasterEstimasiTindakanPanel from '../components/MasterEstimasiTindakanPanel';
 import WhatsAppSettingsPanel from '../components/WhatsAppSettingsPanel';
 import OutlookSettingsPanel from '../components/OutlookSettingsPanel';
 import PatchManagerPanel from '../components/PatchManagerPanel';
@@ -773,7 +772,6 @@ export default function SettingsPage() {
          {isSuperuser && <TabButton active={activeTab === 'outlook'} onClick={() => setActiveTab('outlook')} icon={Mail} label="Outlook" />}
         {isSuperuser && <TabButton active={activeTab === 'import'} onClick={() => setActiveTab('import')} icon={Upload} label="Import Data" />}
         {isSuperuser && <TabButton active={activeTab === 'masterTarif'} onClick={() => setActiveTab('masterTarif')} icon={FileSpreadsheet} label="Master Tarif" />}
-        {isSuperuser && <TabButton active={activeTab === 'masterEstimasi'} onClick={() => setActiveTab('masterEstimasi')} icon={FileSpreadsheet} label="Master Estimasi Tindakan" />}
         {user?.role === 'superuser' && <TabButton active={activeTab === 'masterChecklist'} onClick={() => setActiveTab('masterChecklist')} icon={CheckCircle2} label="Master Checklist Pasien" />}
         {isSuperuser && <TabButton active={activeTab === 'templatePesan'} onClick={() => setActiveTab('templatePesan')} icon={MessageSquare} label="Template Pesan Kasir" />}
         {isSuperuser && <TabButton active={activeTab === 'billingRule'} onClick={() => setActiveTab('billingRule')} icon={SlidersHorizontal} label="Billing Rule" />}
@@ -1508,10 +1506,6 @@ export default function SettingsPage() {
 
       {activeTab === 'masterTarif' && isSuperuser && (
         <MasterTarifContent />
-      )}
-
-      {activeTab === 'masterEstimasi' && isSuperuser && (
-        <MasterEstimasiTindakanPanel importedBy={user?.namaLengkap || user?.username || 'Superuser'} />
       )}
 
       {activeTab === 'masterChecklist' && user?.role === 'superuser' && (

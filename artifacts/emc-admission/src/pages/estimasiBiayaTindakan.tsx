@@ -256,8 +256,8 @@ export default function EstimasiBiayaTindakanPage() {
   useEffect(() => {
     void loadData();
     const refresh = () => void loadData();
-    window.addEventListener('ipaw:master-estimasi-changed', refresh);
-    return () => window.removeEventListener('ipaw:master-estimasi-changed', refresh);
+    window.addEventListener('ipaw:master-tarif-changed', refresh);
+    return () => window.removeEventListener('ipaw:master-tarif-changed', refresh);
   }, [loadData]);
 
   useEffect(() => {
