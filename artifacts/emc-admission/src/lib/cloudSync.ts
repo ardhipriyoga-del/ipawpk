@@ -7,6 +7,9 @@ import {
   type OperatingTheatreCache,
   type OperatingTheatrePatient,
   type OperatingTheatrePreadmissionCache,
+  setDatabaseMutationListener,
+  withDatabaseMutationSuppressed,
+  type DatabaseMutation,
 } from './db';
 import { activateOfflineBridge, apiUrl, hasApiProxy } from './apiConfig';
 import {
@@ -35,6 +38,7 @@ export const CLOUD_API = DEFAULT_CLOUD_API;
 const API_KEY = 'IPAW-EMC';
 const LOCAL_STORAGE_BACKUP_STORE = '__localStorage';
 const LOCAL_CLOUD_CHANGE_REVISION_KEY = 'localCloudChangeRevision';
+const CLOUD_CHANGE_REVISION_KEY = 'cloudChangeRevision';
 const NON_RESTORABLE_LOCAL_STORAGE_KEYS = new Set([
   // Authentication/session and device identity must never move between
   // browsers or users through a shared cloud backup.
@@ -44,11 +48,21 @@ const NON_RESTORABLE_LOCAL_STORAGE_KEYS = new Set([
 const CLOUD_BACKUP_ENTRY_CHUNK_SIZE = 30_000;
 const CLOUD_BACKUP_REQUEST_TARGET = 300_000;
 const CLOUD_BACKUP_CHUNK_TIMEOUT = 30_000;
-const BACKGROUND_BACKUP_INTERVAL_MS = 5 * 60 * 1000;
+const FULL_BACKUP_INTERVAL_MS = 5 * 60 * 1000;
+const REALTIME_SYNC_INTERVAL_MS = 15 * 1000;
 const CLOUD_BACKED_OPERATING_THEATRE_STORES = [
   'operatingTheatreCache',
   'operatingTheatrePreadmissionCache',
 ] as const;
+
+const CLOUD_SYNC_IGNORED_SETTINGS = new Set([
+  'pendingCloudSync',
+  LOCAL_CLOUD_CHANGE_REVISION_KEY,
+  CLOUD_CHANGE_REVISION_KEY,
+  'lastCloudBackup',
+  'cloudApiUrl',
+  'autoCloudBackup',
+]);
 
 function mergeUsersRestore(localUsers: any[], incomingUsers: any[]): any[] {
   const localSeedAdmin = localUsers.find(user =>
@@ -146,6 +160,30 @@ let backgroundBackupStarted = false;
 let backgroundBackupTimer: number | null = null;
 let outboxSyncInFlight: Promise<void> | null = null;
 let pendingSyncInFlight: Promise<boolean> | null = null;
+let allStoreSyncInFlight: Promise<number> | null = null;
+
+function shouldSyncObservedMutation(mutation: DatabaseMutation): boolean {
+  if (mutation.store === 'settings') {
+    const key = String(mutation.record?.key ?? mutation.key ?? '');
+    return !CLOUD_SYNC_IGNORED_SETTINGS.has(key);
+  }
+  return !['syncOutbox', 'restorePoints', 'outlookEmails'].includes(mutation.store);
+}
+
+setDatabaseMutationListener(mutation => {
+  if (!shouldSyncObservedMutation(mutation)) return;
+  void enqueueCloudRecordMutation(
+    mutation.action,
+    mutation.store,
+    mutation.keyField,
+    mutation.action === 'upsertRecord'
+      ? { record: mutation.record }
+      : { key: mutation.key },
+    false,
+  ).catch(error => {
+    logError(`observe/${mutation.store}`, error);
+  });
+});
 
 function isBrowserOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine;
@@ -196,6 +234,7 @@ export async function enqueueCloudRecordMutation(
   store: string,
   keyField: string,
   payload: { record?: any; key?: string | number },
+  markSnapshot = true,
 ): Promise<void> {
   const db = await getDB();
   const entry: SyncOutboxEntry = {
@@ -207,7 +246,9 @@ export async function enqueueCloudRecordMutation(
     attempts: 0,
   };
   await db.add('syncOutbox', entry);
-  await markCloudSyncPending(true);
+  if (markSnapshot) {
+    await markCloudSyncPending(true);
+  }
   // The standalone LocalDB-first launcher may be opened as file://. When its
   // optional local bridge is running, the same durable outbox can sync through
   // that bridge just like the normal web app. If the bridge is unavailable,
@@ -1099,7 +1140,7 @@ async function backgroundBackupTick(reason: string): Promise<void> {
     const db = await getDB();
     const lastBackup = await db.get('settings', 'lastCloudBackup');
     const stale = !lastBackup?.value ||
-      Date.now() - Number(lastBackup.value) >= BACKGROUND_BACKUP_INTERVAL_MS;
+      Date.now() - Number(lastBackup.value) >= FULL_BACKUP_INTERVAL_MS;
     if (stale || reason !== 'interval') {
       await backupCloud();
       console.info(`[CloudSync][background] Backup selesai (${reason})`);
@@ -1141,7 +1182,7 @@ export const startBackgroundBackupSync = (): (() => void) => {
   void backgroundBackupTick('startup');
   backgroundBackupTimer = window.setInterval(() => {
     void backgroundBackupTick('interval');
-  }, BACKGROUND_BACKUP_INTERVAL_MS);
+  }, FULL_BACKUP_INTERVAL_MS);
 
   const retry = () => {
     void syncPendingCloudChanges().catch(error => {

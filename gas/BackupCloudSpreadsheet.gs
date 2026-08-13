@@ -28,6 +28,7 @@ const IPAW_CONFIG = Object.freeze({
   dataSheetName: 'IPAW_Backup_Data',
   metaSheetName: 'IPAW_Backup_Meta',
   stagingSheetName: 'IPAW_Backup_Staging',
+  changeSheetName: 'IPAW_Cloud_Changes',
   // Google Sheets membatasi isi satu sel sekitar 50.000 karakter.
   // Chunk lebih kecil memberi ruang untuk encoding dan perubahan isi.
   chunkSize: 45000,
@@ -56,6 +57,57 @@ const STAGING_HEADERS = [
   'chunkTotal',
   'jsonChunk',
 ];
+
+const CHANGE_HEADERS = [
+  'revision',
+  'changedAt',
+  'action',
+  'store',
+  'keyField',
+  'recordKey',
+  'recordJson',
+];
+
+const CLOUD_STORE_KEY_FIELDS = Object.freeze({
+  users: 'id',
+  patients: 'noRM',
+  episodes: 'id',
+  pendings: 'id',
+  justInfos: 'id',
+  outlookEmails: 'id',
+  operanShifts: 'id',
+  importLogs: 'id',
+  activityLogs: 'id',
+  settings: 'key',
+  masterTarifs: 'id',
+  masterTarifItems: 'id',
+  estimasiBiaya: 'id',
+  syncLogs: 'id',
+  billingRules: 'id',
+  billingChecks: 'id',
+  notifikasiBilling: 'id',
+  kasirTemplates: 'id',
+  uraianKonfirmasi: 'noRM',
+  uraianKonfirmasiEpisodes: 'recordKey',
+  masterTemplateTindakan: 'id',
+  estimasiTindakan: 'id',
+  masterEstimasiTindakan: 'id',
+  masterEstimasiTarif: 'id',
+  masterEstimasiKategori: 'id',
+  masterEstimasiMappings: 'id',
+  masterEstimasiMeta: 'key',
+  operatingTheatreCache: 'key',
+  operatingTheatreCompletedCache: 'key',
+  operatingTheatrePreadmissionCache: 'key',
+  operatingTheatreInProgressCache: 'key',
+  checklistMasters: 'id',
+  checklistEpisodes: 'episodeNo',
+  checklistHistory: 'id',
+  patchRegistry: 'id',
+  patchData: 'key',
+  patchBackups: 'id',
+  patchActivityLogs: 'id',
+});
 
 /**
  * Endpoint GET.

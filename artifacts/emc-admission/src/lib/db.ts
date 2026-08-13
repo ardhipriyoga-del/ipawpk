@@ -1035,6 +1035,289 @@ interface EMCDBSchema extends DBSchema {
   };
 }
 
+export type DatabaseMutationAction = 'upsertRecord' | 'deleteRecord';
+
+export interface DatabaseMutation {
+  action: DatabaseMutationAction;
+  store: string;
+  keyField: string;
+  record?: any;
+  key?: string | number;
+}
+
+export type DatabaseMutationListener = (mutation: DatabaseMutation) => void;
+
+const DB_KEY_FIELDS: Record<string, string> = {
+  users: 'id',
+  patients: 'noRM',
+  episodes: 'id',
+  pendings: 'id',
+  justInfos: 'id',
+  outlookEmails: 'id',
+  operanShifts: 'id',
+  importLogs: 'id',
+  activityLogs: 'id',
+  settings: 'key',
+  masterTarifs: 'id',
+  masterTarifItems: 'id',
+  estimasiBiaya: 'id',
+  syncLogs: 'id',
+  billingRules: 'id',
+  billingChecks: 'id',
+  notifikasiBilling: 'id',
+  kasirTemplates: 'id',
+  uraianKonfirmasi: 'noRM',
+  uraianKonfirmasiEpisodes: 'recordKey',
+  masterTemplateTindakan: 'id',
+  estimasiTindakan: 'id',
+  masterEstimasiTindakan: 'id',
+  masterEstimasiTarif: 'id',
+  masterEstimasiKategori: 'id',
+  masterEstimasiMappings: 'id',
+  masterEstimasiMeta: 'key',
+  operatingTheatreCache: 'key',
+  operatingTheatreCompletedCache: 'key',
+  operatingTheatrePreadmissionCache: 'key',
+  operatingTheatreInProgressCache: 'key',
+  checklistMasters: 'id',
+  checklistEpisodes: 'episodeNo',
+  checklistHistory: 'id',
+  restorePoints: 'key',
+  patchRegistry: 'id',
+  patchData: 'key',
+  patchBackups: 'id',
+  patchActivityLogs: 'id',
+};
+
+const LOCAL_ONLY_MUTATION_STORES = new Set([
+  'syncOutbox',
+  'restorePoints',
+  'outlookEmails',
+]);
+
+let dbMutationListener: DatabaseMutationListener | null = null;
+let dbMutationSuppressionDepth = 0;
+
+export function setDatabaseMutationListener(
+  listener: DatabaseMutationListener | null,
+): void {
+  dbMutationListener = listener;
+}
+
+export async function withDatabaseMutationSuppressed<T>(
+  callback: () => Promise<T>,
+): Promise<T> {
+  dbMutationSuppressionDepth += 1;
+  try {
+    return await callback();
+  } finally {
+    dbMutationSuppressionDepth -= 1;
+  }
+}
+
+function notifyDatabaseMutation(mutation: DatabaseMutation): void {
+  if (
+    dbMutationSuppressionDepth > 0 ||
+    !dbMutationListener ||
+    LOCAL_ONLY_MUTATION_STORES.has(mutation.store)
+  ) {
+    return;
+  }
+  try {
+    dbMutationListener(mutation);
+  } catch {
+    // A sync observer must never break the local IndexedDB write.
+  }
+}
+
+function keyFieldForStore(store: string): string {
+  return DB_KEY_FIELDS[store] || 'id';
+}
+
+function cloneMutationRecord(value: any, keyField: string, generatedKey?: any): any {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const record = { ...value };
+  if (
+    (record[keyField] === undefined || record[keyField] === null || record[keyField] === '') &&
+    generatedKey !== undefined
+  ) {
+    record[keyField] = generatedKey;
+  }
+  return record;
+}
+
+function mutationKey(record: any, keyField: string, generatedKey?: any): string | number | undefined {
+  const value = record?.[keyField] ?? generatedKey;
+  return value === undefined || value === null ? undefined : value;
+}
+
+function observeObjectStore(store: any, storeName: string): any {
+  if (!store || typeof store !== 'object') return store;
+  const keyField = keyFieldForStore(storeName);
+  return new Proxy(store, {
+    get(target, property, receiver) {
+      if (property === 'put' || property === 'add') {
+        return (...args: any[]) => {
+          const value = args[0];
+          const requestedKey = args[1];
+          const operation = Reflect.get(target, property, target).apply(target, args);
+          return Promise.resolve(operation).then((generatedKey: any) => {
+            const record = cloneMutationRecord(value, keyField, requestedKey ?? generatedKey);
+            notifyDatabaseMutation({
+              action: 'upsertRecord',
+              store: storeName,
+              keyField,
+              record,
+            });
+            return generatedKey;
+          });
+        };
+      }
+
+      if (property === 'delete') {
+        return (key: any) => {
+          const operation = Reflect.get(target, property, target).call(target, key);
+          return Promise.resolve(operation).then((result: any) => {
+            notifyDatabaseMutation({
+              action: 'deleteRecord',
+              store: storeName,
+              keyField,
+              key,
+            });
+            return result;
+          });
+        };
+      }
+
+      if (property === 'clear') {
+        return (...args: any[]) => {
+          // Queue one deletion per existing row. Both requests are issued
+          // synchronously so an active IndexedDB transaction stays alive.
+          const recordsPromise = target.getAll();
+          const operation = Reflect.get(target, property, target).apply(target, args);
+          return Promise.all([recordsPromise, operation]).then(([records, result]) => {
+            for (const record of records as any[]) {
+              const key = mutationKey(record, keyField);
+              if (key !== undefined) {
+                notifyDatabaseMutation({
+                  action: 'deleteRecord',
+                  store: storeName,
+                  keyField,
+                  key,
+                });
+              }
+            }
+            return result;
+          });
+        };
+      }
+
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+function observeTransaction(transaction: any): any {
+  if (!transaction || typeof transaction !== 'object') return transaction;
+  const storeCache = new Map<string, any>();
+  return new Proxy(transaction, {
+    get(target, property, receiver) {
+      if (property === 'store') {
+        const storeName = String(target.store?.name || '');
+        if (!storeCache.has(storeName)) {
+          storeCache.set(storeName, observeObjectStore(target.store, storeName));
+        }
+        return storeCache.get(storeName);
+      }
+      if (property === 'objectStore') {
+        return (storeName: string) => {
+          const name = String(storeName);
+          if (!storeCache.has(name)) {
+            storeCache.set(name, observeObjectStore(target.objectStore(name), name));
+          }
+          return storeCache.get(name);
+        };
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+function observeDatabase(database: IDBPDatabase<EMCDBSchema>): IDBPDatabase<EMCDBSchema> {
+  return new Proxy(database, {
+    get(target, property, receiver) {
+      if (property === 'transaction') {
+        return (...args: any[]) => observeTransaction(
+          Reflect.get(target, property, target).apply(target, args),
+        );
+      }
+
+      if (property === 'put' || property === 'add') {
+        return (...args: any[]) => {
+          const storeName = String(args[0]);
+          const value = args[1];
+          const requestedKey = args[2];
+          const keyField = keyFieldForStore(storeName);
+          const operation = Reflect.get(target, property, target).apply(target, args);
+          return Promise.resolve(operation).then((generatedKey: any) => {
+            const record = cloneMutationRecord(value, keyField, requestedKey ?? generatedKey);
+            notifyDatabaseMutation({
+              action: 'upsertRecord',
+              store: storeName,
+              keyField,
+              record,
+            });
+            return generatedKey;
+          });
+        };
+      }
+
+      if (property === 'delete') {
+        return (storeName: string, key: any) => {
+          const operation = target.delete(storeName as any, key);
+          return Promise.resolve(operation).then((result: any) => {
+            notifyDatabaseMutation({
+              action: 'deleteRecord',
+              store: String(storeName),
+              keyField: keyFieldForStore(String(storeName)),
+              key,
+            });
+            return result;
+          });
+        };
+      }
+
+      if (property === 'clear') {
+        return (storeName: string) => {
+          const name = String(storeName);
+          const keyField = keyFieldForStore(name);
+          const recordsPromise = target.getAll(name as any);
+          const operation = target.clear(name as any);
+          return Promise.all([recordsPromise, operation]).then(([records, result]) => {
+            for (const record of records as any[]) {
+              const key = mutationKey(record, keyField);
+              if (key !== undefined) {
+                notifyDatabaseMutation({
+                  action: 'deleteRecord',
+                  store: name,
+                  keyField,
+                  key,
+                });
+              }
+            }
+            return result;
+          });
+        };
+      }
+
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 let dbPromise: Promise<IDBPDatabase<EMCDBSchema>> | null = null;
 
 export const initDB = () => {
@@ -1230,7 +1513,7 @@ export const initDB = () => {
           if (!justInfoStore.indexNames.contains('episodeNo')) justInfoStore.createIndex('episodeNo', 'episodeNo');
         }
       },
-    });
+    }).then(database => observeDatabase(database));
   }
   return dbPromise;
 };
