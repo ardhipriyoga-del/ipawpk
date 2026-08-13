@@ -8,8 +8,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { getApiBaseUrl, hasTrakCareProxy } from '@/lib/apiConfig';
+import { getApiBaseUrl, hasTrakCareProxy, isGasHosted } from '@/lib/apiConfig';
 import { parseKTMPatients } from '@/lib/ktmParser';
+import { fetchTrakCareViaGas } from '@/lib/trakcareClient';
 import { getDB, type Patient } from '@/lib/db';
 import { EpisodeLink } from '@/components/EpisodeLink';
 import { getNotificationSettings, playNotificationSound, stopNotificationSound } from '@/lib/notificationSettings';
@@ -50,6 +51,9 @@ async function checkInternalNetwork(url: string): Promise<'internal' | 'public'>
 }
 
 const KTM_DIRECT_URL = 'https://appsprn.emc.id/trakcare/dashboard/list/trakcareANLT/type/ktm/hospital/4?ward=';
+// GAS servers cannot resolve the internal appsprn hostname. The public
+// apps.emc.id host serves the same KTM dashboard and is used only by ipawv3.
+const KTM_GAS_URL = 'https://apps.emc.id/trakcare/dashboard/list/trakcareANLT/type/ktm/hospital/4?ward=';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -191,7 +195,11 @@ export default function MonitoringKtmPage() {
     try {
       let incoming: KTMPatient[];
 
-      if (hasTrakCareProxy()) {
+      if (isGasHosted()) {
+        const response = await fetchTrakCareViaGas('ktm', KTM_GAS_URL);
+        incoming = parseKTMPatients(response.body);
+        setNetworkStatus('internal');
+      } else if (hasTrakCareProxy()) {
         // Proxy cloud dapat tidak memiliki akses ke domain internal RS.
         // Jika proxy gagal, lanjutkan melalui browser pengguna di jaringan EMC.
         try {

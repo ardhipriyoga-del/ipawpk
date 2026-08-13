@@ -47,6 +47,10 @@ export const API_DEBUG = true;
 
 const GAS_REQUEST_TIMEOUT_MS = 60_000;
 
+export function isGasHosted(): boolean {
+  return typeof globalThis !== 'undefined' && globalThis.__IPAW_GAS_HOSTED__ === true;
+}
+
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
   debugLabel?: string;
@@ -60,6 +64,11 @@ export interface ApiRequestResult<T = unknown> {
 function sanitizeForLog(value: unknown, key = ''): unknown {
   if (/(password|token|secret|apikey|authorization|credential|hash)/i.test(key)) {
     return '[REDACTED]';
+  }
+  // TrakCare responses and Cloud snapshots can contain patient records.
+  // Keep the response shape visible in debug mode without logging PHI.
+  if (/(body|html|database|records|patients)/i.test(key)) {
+    return '[OMITTED SENSITIVE PAYLOAD]';
   }
   if (Array.isArray(value)) return value.map(item => sanitizeForLog(item));
   if (value && typeof value === 'object') {
@@ -275,10 +284,7 @@ export function getOfflineOperatingTheatreProxyBase(): string {
 export function hasApiProxy(): boolean {
   // GAS-hosted V3 uses the same deployment as the Cloud endpoint. It must not
   // inherit the Replit build flag and try to call a non-existent /api route.
-  if (
-    typeof globalThis !== 'undefined' &&
-    globalThis.__IPAW_GAS_HOSTED__ === true
-  ) {
+  if (isGasHosted()) {
     return false;
   }
 

@@ -3,6 +3,7 @@
 - [Startup resilience](startup-resilience.md) — local IndexedDB/session initialization must not wait on optional cloud synchronization.
 - [KTM field mapping](ktm-field-mapping.md) — parse KTM values by table headers first, with legacy positional parsing only as fallback.
 - [KTM network access](ktm-network-access.md) — cloud proxy may not resolve the internal TrakCare host, so browser direct-fetch fallback must remain enabled.
+- [GAS TrakCare routing](gas-trakcare-routing.md) — GAS-hosted ipawv3 must proxy read-only TrakCare pages server-side; use the public apps.emc host for KTM.
 - [Cloud backup payloads](cloud-backup-payloads.md) — full IndexedDB backups need a larger API body limit, and upload uses `save` while restore uses `restore`.
 - [GAS database-first contract](gas-database-first.md) — GAS Spreadsheet remains authoritative; IndexedDB is only cache/offline fallback, with additive row-level actions.
 - [Cloud backup UX](cloud-backup-ux.md) — background uploads stay silent; manual backup progress belongs inline, with final result feedback only.

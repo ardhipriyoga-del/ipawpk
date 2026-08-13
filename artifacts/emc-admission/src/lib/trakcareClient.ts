@@ -17,7 +17,7 @@ import {
   RawInpatientPatient,
   RawIGDPatient,
 } from './trakcareParser';
-import { apiUrl, hasApiProxy, hasTrakCareProxy } from './apiConfig';
+import { apiRequest, apiUrl, hasApiProxy, hasTrakCareProxy, isGasHosted } from './apiConfig';
 import { normalizeTrakCareBirthDate } from './trakcareDate';
 
 // ── Default endpoint URLs ─────────────────────────────────────────────────────
@@ -61,6 +61,38 @@ function logRequest(tag: string, url: string): void {
 function logResponse(tag: string, status: number, ok: boolean): void {
   const icon = ok ? '✓' : '✗';
   console.log(`[TrakCare][${tag}] ${icon} HTTP ${status}`);
+}
+
+export interface GasTrakCareResponse {
+  success: boolean;
+  status: number;
+  contentType?: string;
+  body: string;
+  fetchedAt?: string;
+}
+
+/**
+ * Read a TrakCare page through the GAS Web App when ipawv3 is hosted there.
+ * The GAS endpoint fetches the internal/public TrakCare page server-side and
+ * returns the original HTML so the existing parsers remain unchanged.
+ */
+export async function fetchTrakCareViaGas(
+  endpoint: string,
+  targetUrl: string,
+): Promise<GasTrakCareResponse> {
+  const result = await apiRequest<GasTrakCareResponse>(
+    `?action=trakcare&kind=${encodeURIComponent(endpoint)}&url=${encodeURIComponent(targetUrl)}&apiKey=IPAW-EMC`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      debugLabel: `trakcare/${endpoint}`,
+    },
+  );
+  const payload = result.data;
+  if (!payload?.success || typeof payload.body !== 'string') {
+    throw new Error(payload?.body || `TrakCare ${endpoint} tidak mengembalikan data.`);
+  }
+  return payload;
 }
 
 // ── Direct fetch helper (offline mode only) ───────────────────────────────────
@@ -163,6 +195,11 @@ async function fetchEpisodeBirthDate(episode: string): Promise<string> {
   if (!value) return '';
   const targetUrl = `${EPISODE_DETAIL_BASE}${encodeURIComponent(value)}`;
 
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('episode', targetUrl);
+    return parseEpisodeBirthDate(response.body);
+  }
+
   if (isOfflineMode() && hasTrakCareProxy()) {
     try {
       const response = await fetchViaProxy('episode', targetUrl);
@@ -234,6 +271,11 @@ export async function enrichTrakCareBirthDates<T extends { episodeNo?: string; e
  * Offline → fetch URL directly in browser (CORS bypassed by .bat launcher)
  */
 export async function fetchFromInpatientUrl(url: string): Promise<RawInpatientPatient[]> {
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('inpatient', url);
+    return enrichTrakCareBirthDates(parseInpatientHTML(response.body));
+  }
+
   // The standalone launcher exposes the same JSON proxy contract as the
   // online app. Keep direct fetch as a fallback for older bundles/launchers.
   if (isOfflineMode() && hasTrakCareProxy()) {
@@ -285,6 +327,11 @@ export async function fetchFromInpatientUrl(url: string): Promise<RawInpatientPa
  * Offline → fetch URL directly in browser
  */
 export async function fetchIGDData(url: string): Promise<RawIGDPatient[]> {
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('igd', url);
+    return enrichTrakCareBirthDates(parseIGDHTML(response.body));
+  }
+
   if (isOfflineMode() && hasTrakCareProxy()) {
     try {
       const res = await fetchViaProxy('igd-patients', url);
@@ -335,6 +382,11 @@ export async function fetchIGDData(url: string): Promise<RawIGDPatient[]> {
  */
 export async function fetchIGDWardData(url: string): Promise<RawIGDPatient[]> {
   const offline = isOfflineMode();
+
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('igd-ward', url);
+    return enrichTrakCareBirthDates(parseIGDWardHTML(response.body));
+  }
 
   if (hasApiProxy() || (offline && hasTrakCareProxy())) {
     try {

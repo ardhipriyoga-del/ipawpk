@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { apiUrl, getApiBaseUrl, hasApiProxy } from '@/lib/apiConfig';
+import { apiUrl, getApiBaseUrl, hasApiProxy, isGasHosted } from '@/lib/apiConfig';
 import { parseIGDWardHTML } from '@/lib/trakcareParser';
-import { enrichTrakCareBirthDates } from '@/lib/trakcareClient';
+import { enrichTrakCareBirthDates, fetchTrakCareViaGas } from '@/lib/trakcareClient';
 import { getDB, type Pending } from '@/lib/db';
 import { generateUUID, getCurrentShift } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
@@ -171,6 +171,11 @@ async function fetchWithTimeout(
 }
 
 async function fetchIGDWardData(): Promise<IGDPatient[]> {
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('igd-ward', IGD_URL);
+    return enrichTrakCareBirthDates(parseIGDWardHTML(response.body));
+  }
+
   const isOfflineFile =
     typeof window !== 'undefined' && window.location.protocol === 'file:';
   const canUseSameOriginProxy =

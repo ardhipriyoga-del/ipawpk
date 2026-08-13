@@ -20,6 +20,7 @@
  *   POST { action: "deleteRecord", store, keyField, key, apiKey }
  *   GET  ?action=status
  *   GET  ?action=restore&apiKey=IPAW-EMC
+ *   GET  ?action=trakcare&kind=inpatient&url=<encoded>&apiKey=IPAW-EMC
  *   GET  ?view=ipawv3
  */
 
@@ -124,6 +125,14 @@ function doGet(e) {
         .createHtmlOutputFromFile('ipawv3')
         .setTitle('IP Admission Workspace V3')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
+
+    if (action === 'trakcare') {
+      assertApiKey_(params.apiKey);
+      return fetchTrakCareResponse_(
+        String(params.url || ''),
+        String(params.kind || 'generic'),
+      );
     }
 
     if (action === 'status') {
@@ -762,6 +771,68 @@ function assertApiKey_(received) {
   if (String(received || '') !== IPAW_CONFIG.apiKey) {
     throw new Error('API key tidak valid.');
   }
+}
+
+/**
+ * Read-only TrakCare bridge for the GAS-hosted ipawv3 page.
+ *
+ * HtmlService pages cannot reliably read apps.emc.id/appsprn.emc.id directly
+ * because the browser enforces CORS. UrlFetchApp performs the server-side
+ * request, while the target host allowlist prevents this endpoint becoming a
+ * general-purpose proxy.
+ */
+function fetchTrakCareResponse_(rawUrl, kind) {
+  const targetUrl = String(rawUrl || '').trim();
+  if (!targetUrl) throw new Error('URL TrakCare kosong.');
+
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch (error) {
+    throw new Error('URL TrakCare tidak valid.');
+  }
+
+  const allowedHosts = ['apps.emc.id', 'appsprn.emc.id'];
+  if (parsed.protocol !== 'https:' || allowedHosts.indexOf(parsed.hostname.toLowerCase()) < 0) {
+    throw new Error('Host TrakCare tidak diizinkan.');
+  }
+
+  const response = UrlFetchApp.fetch(targetUrl, {
+    method: 'get',
+    followRedirects: true,
+    muteHttpExceptions: true,
+    headers: {
+      Accept: 'text/html,application/json',
+      'User-Agent': 'IPAW-GAS-TrakCare/1.0',
+    },
+  });
+  const status = response.getResponseCode();
+  const body = response.getContentText();
+  const headers = response.getAllHeaders();
+  const contentType = String(
+    headers['Content-Type'] || headers['content-type'] || 'text/html',
+  );
+
+  if (status < 200 || status >= 400) {
+    return jsonResponse({
+      success: false,
+      action: 'trakcare',
+      kind: String(kind || 'generic'),
+      status: status,
+      error: 'TrakCare merespons HTTP ' + status + '.',
+      body: body.substring(0, 1000),
+    });
+  }
+
+  return jsonResponse({
+    success: true,
+    action: 'trakcare',
+    kind: String(kind || 'generic'),
+    status: status,
+    contentType: contentType,
+    body: body,
+    fetchedAt: new Date().toISOString(),
+  });
 }
 
 function splitIntoChunks_(value, size) {

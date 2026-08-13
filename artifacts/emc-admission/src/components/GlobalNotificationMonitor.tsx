@@ -11,7 +11,7 @@ import {
   saveOperatingTheatrePreadmissionCache,
   type OperatingTheatreConfig,
 } from '@/lib/operatingTheatre';
-import { apiUrl, getApiBaseUrl, hasTrakCareProxy } from '@/lib/apiConfig';
+import { apiUrl, getApiBaseUrl, hasTrakCareProxy, isGasHosted } from '@/lib/apiConfig';
 import { parseKTMPatients } from '@/lib/ktmParser';
 import {
   getNotificationSettings,
@@ -34,9 +34,10 @@ import {
   syncOperatingTheatreActionPlans,
 } from '@/lib/checklist';
 import { requestChecklistFilter } from '@/lib/checklistNavigation';
-import { fetchIGDData, getEndpoints, type RawIGDPatient } from '@/lib/trakcareClient';
+import { fetchIGDData, fetchTrakCareViaGas, getEndpoints, type RawIGDPatient } from '@/lib/trakcareClient';
 
 const KTM_DIRECT_URL = 'https://appsprn.emc.id/trakcare/dashboard/list/trakcareANLT/type/ktm/hospital/4?ward=';
+const KTM_GAS_URL = 'https://apps.emc.id/trakcare/dashboard/list/trakcareANLT/type/ktm/hospital/4?ward=';
 const POLL_INTERVAL_MS = 45_000;
 
 interface GlobalKtmPatient {
@@ -154,6 +155,14 @@ async function fetchDirectKtm(): Promise<GlobalKtmPatient[]> {
 }
 
 async function fetchKtmForNotifications(): Promise<GlobalKtmPatient[]> {
+  if (isGasHosted()) {
+    const response = await fetchTrakCareViaGas('ktm', KTM_GAS_URL);
+    return parseKTMPatients(response.body).map(patient => ({
+      ...patient,
+      tanggalJamKTM: patient.tanggalJamKTM,
+    }));
+  }
+
   if (hasTrakCareProxy()) {
     try {
       const response = await fetch(`${apiUrl('/api/trakcare/ktm')}?ward=`, { cache: 'no-store' });
