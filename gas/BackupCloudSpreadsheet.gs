@@ -338,6 +338,11 @@ function readPendingBackup_() {
 }
 
 function publishDatabase_(database) {
+  // LocalDB-first workstations can have different Pending rows at the same
+  // time. Full snapshots must merge this shared operational store instead of
+  // replacing it with whichever computer uploaded last.
+  mergePendingStoreWithCloud_(database);
+
   const spreadsheet = SpreadsheetApp.openById(IPAW_CONFIG.spreadsheetId);
   const dataSheet = getOrCreateSheet_(spreadsheet, IPAW_CONFIG.dataSheetName);
   const metaSheet = getOrCreateSheet_(spreadsheet, IPAW_CONFIG.metaSheetName);
@@ -370,6 +375,58 @@ function publishDatabase_(database) {
   return {
     metadata: { savedAt: now, stores: Object.keys(database).length, rows: rows.length },
   };
+}
+
+function pendingRecordTime_(record) {
+  if (!record || typeof record !== 'object') return 0;
+  return Number(record.updatedAt) || Number(record.createdAt) || 0;
+}
+
+function pendingRecordSignature_(record) {
+  try {
+    return JSON.stringify(record);
+  } catch (error) {
+    return '';
+  }
+}
+
+function choosePendingRecord_(current, incoming) {
+  if (!current) return incoming;
+  if (!incoming) return current;
+  var currentTime = pendingRecordTime_(current);
+  var incomingTime = pendingRecordTime_(incoming);
+  if (incomingTime !== currentTime) {
+    return incomingTime > currentTime ? incoming : current;
+  }
+  // Date.now() can collide on two workstations. A deterministic tie-breaker
+  // makes both clients converge without silently dropping the whole store.
+  return pendingRecordSignature_(incoming) >= pendingRecordSignature_(current)
+    ? incoming
+    : current;
+}
+
+function mergePendingStoreWithCloud_(database) {
+  if (!database || !Array.isArray(database.pendings)) return;
+
+  var existing;
+  try {
+    existing = readDatabase_();
+  } catch (error) {
+    // There may not be a first backup yet. In that case the incoming snapshot
+    // is the initial Cloud state.
+    return;
+  }
+
+  var merged = {};
+  (Array.isArray(existing.pendings) ? existing.pendings : []).forEach(function(record) {
+    var key = record && record.id != null ? String(record.id).trim() : '';
+    if (key) merged[key] = record;
+  });
+  database.pendings.forEach(function(record) {
+    var key = record && record.id != null ? String(record.id).trim() : '';
+    if (key) merged[key] = choosePendingRecord_(merged[key], record);
+  });
+  database.pendings = Object.keys(merged).map(function(key) { return merged[key]; });
 }
 
 /**
@@ -490,7 +547,9 @@ function upsertRecordResponse_(body) {
       return recordKey_(record, keyField) === key;
     });
     if (index >= 0) {
-      records[index] = body.record;
+      records[index] = storeName === 'pendings'
+        ? choosePendingRecord_(records[index], body.record)
+        : body.record;
     } else {
       records.push(body.record);
     }

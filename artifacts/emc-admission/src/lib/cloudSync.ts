@@ -14,6 +14,7 @@ import {
   DEFAULT_ADMIN_USERNAME,
   initDefaultSettingsAndAdmin,
 } from './auth';
+import { isLocalFirstMode } from './storageMode';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -144,6 +145,7 @@ let backupRequested = false;
 let backgroundBackupStarted = false;
 let backgroundBackupTimer: number | null = null;
 let outboxSyncInFlight: Promise<void> | null = null;
+let pendingSyncInFlight: Promise<boolean> | null = null;
 
 function isBrowserOnline(): boolean {
   return typeof navigator === 'undefined' || navigator.onLine;
@@ -206,7 +208,11 @@ export async function enqueueCloudRecordMutation(
   };
   await db.add('syncOutbox', entry);
   await markCloudSyncPending(true);
-  if (isBrowserOnline() && !isOfflineMode()) {
+  // The standalone LocalDB-first launcher may be opened as file://. When its
+  // optional local bridge is running, the same durable outbox can sync through
+  // that bridge just like the normal web app. If the bridge is unavailable,
+  // the entry remains durable and the next retry will send it.
+  if (isBrowserOnline()) {
     void flushSyncOutbox();
   }
 }
@@ -289,8 +295,12 @@ export async function flushSyncOutbox(): Promise<void> {
  * record only when it is newer and the local record is not waiting in the
  * durable outbox. Local-only records are retained.
  */
-export async function syncPendingsFromCloud(): Promise<boolean> {
+async function reconcilePendingsFromCloud(): Promise<boolean> {
   if (!isBrowserOnline()) return false;
+
+  // Send the local outbox first. This makes a just-completed handover visible
+  // to the read below and prevents an older Cloud copy from being selected.
+  await flushSyncOutbox();
 
   const cloudUrl = await getCloudApiUrl();
   const requestUrl = hasApiProxy()
@@ -329,17 +339,52 @@ export async function syncPendingsFromCloud(): Promise<boolean> {
       .filter(Boolean),
   );
   const localByKey = new Map(localPendings.map(record => [String(record.id), record]));
+  const cloudByKey = new Map(cloudPendings.map((record: Pending) => [String(record.id), record]));
   const updates: Pending[] = [];
+  const uploads: Pending[] = [];
+  const queuedKeys = new Set(
+    outbox
+      .filter(entry => entry.store === 'pendings')
+      .map(entry => entry.action === 'upsertRecord'
+        ? String(entry.record?.id ?? '')
+        : String(entry.key ?? ''))
+      .filter(Boolean),
+  );
+
+  const recordTime = (record: Pending | undefined): number =>
+    Number(record?.updatedAt) || Number(record?.createdAt) || 0;
+  const recordSignature = (record: Pending): string => {
+    try {
+      return JSON.stringify(record);
+    } catch {
+      return '';
+    }
+  };
 
   for (const cloudRecord of cloudPendings as Pending[]) {
     const key = String(cloudRecord.id);
     if (protectedKeys.has(key)) continue;
     const localRecord = localByKey.get(key);
-    const localUpdatedAt = Number(localRecord?.updatedAt) || 0;
-    const cloudUpdatedAt = Number(cloudRecord.updatedAt) || Number(cloudRecord.createdAt) || 0;
-    if (!localRecord || cloudUpdatedAt >= localUpdatedAt) {
+    const localUpdatedAt = recordTime(localRecord);
+    const cloudUpdatedAt = recordTime(cloudRecord);
+    if (!localRecord ||
+        cloudUpdatedAt > localUpdatedAt ||
+        (cloudUpdatedAt === localUpdatedAt &&
+          recordSignature(cloudRecord) >= recordSignature(localRecord))) {
       updates.push(cloudRecord);
+    } else if (!queuedKeys.has(key)) {
+      // This can happen for records created by an older launcher build before
+      // the durable outbox existed. Re-queue them so they reach other devices.
+      uploads.push(localRecord);
     }
+  }
+
+  // Also publish local-only Pending rows. This is what makes a new Pending
+  // created on computer A appear on computer B without a destructive restore.
+  for (const localRecord of localPendings) {
+    const key = String(localRecord.id);
+    if (!key || protectedKeys.has(key) || cloudByKey.has(key) || queuedKeys.has(key)) continue;
+    uploads.push(localRecord);
   }
 
   if (updates.length > 0) {
@@ -348,12 +393,46 @@ export async function syncPendingsFromCloud(): Promise<boolean> {
       await tx.store.put(record);
     }
     await tx.done;
+  }
+
+  for (const record of uploads) {
+    const key = String(record.id);
+    if (queuedKeys.has(key)) continue;
+    queuedKeys.add(key);
+    await enqueueCloudRecordMutation('upsertRecord', 'pendings', 'id', { record });
+  }
+  if (uploads.length > 0) {
+    await flushSyncOutbox();
+  }
+
+  if (updates.length > 0 || uploads.length > 0) {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('ipaw:pendings-cloud-refreshed'));
     }
   }
 
-  return updates.length > 0;
+  return updates.length > 0 || uploads.length > 0;
+}
+
+/**
+ * Reconcile the shared Pending store in both directions.
+ *
+ * LocalDB remains authoritative for a record with a durable outbox entry.
+ * Otherwise the newest record wins; records missing on either side are
+ * retained and sent to the other side. The in-flight guard prevents startup
+ * and post-login refreshes from enqueueing the same row twice.
+ */
+export async function syncPendingsFromCloud(): Promise<boolean> {
+  if (!isBrowserOnline()) return false;
+  if (pendingSyncInFlight) return pendingSyncInFlight;
+
+  const current = reconcilePendingsFromCloud();
+  pendingSyncInFlight = current;
+  try {
+    return await current;
+  } finally {
+    if (pendingSyncInFlight === current) pendingSyncInFlight = null;
+  }
 }
 
 // ── Baca URL GAS dari settings (dengan fallback ke DEFAULT) ───────────────────
@@ -884,6 +963,12 @@ const performBackupCloud = async (): Promise<void> => {
     totalChunks: 0,
   });
   const cloudUrl = await getCloudApiUrl();
+  // ipawv2.html is LocalDB-first. Merge the shared Pending store before
+  // exporting the full snapshot so a backup from one computer cannot omit
+  // rows that were created or completed on another computer.
+  if (isLocalFirstMode()) {
+    await syncPendingsFromCloud();
+  }
   const database = await exportAllStores();
   // Make the contract visible and fail loudly if a cache store is missing.
   // This prevents a successful-looking backup that only contains ordinary
@@ -1032,6 +1117,9 @@ async function backgroundBackupTick(reason: string): Promise<void> {
  */
 export async function syncPendingCloudChanges(): Promise<void> {
   if (!isBrowserOnline()) return;
+  // The offline launcher uses the same worker as the web app. Pull and
+  // publish Pending rows before considering the full snapshot marker.
+  await syncPendingsFromCloud();
   await flushSyncOutbox();
   const db = await getDB();
   const pendingSnapshot = await db.get('settings', 'pendingCloudSync');

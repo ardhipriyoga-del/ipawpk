@@ -187,7 +187,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       loginAt: Date.now(),
       lastActivity: Date.now()
     }));
-    if (isLocalFirstMode() && !isOfflineMode()) {
+    if (isLocalFirstMode()) {
       void syncPendingsFromCloud().catch(error => {
         console.warn('[Auth] Pending Cloud refresh after login failed:', error);
       });

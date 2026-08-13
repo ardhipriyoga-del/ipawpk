@@ -216,6 +216,78 @@ function Get-CloudJson {
   try { return ($Body | ConvertFrom-Json) } catch { return $null }
 }
 
+function Get-CloudStoreName {
+  param([System.Net.HttpListenerContext]$Context)
+
+  $store = [string]$Context.Request.QueryString['store']
+  if (-not $store -or $store -notmatch '^[A-Za-z][A-Za-z0-9_-]{0,80}$') {
+    throw 'Nama store Cloud tidak valid.'
+  }
+  return $store
+}
+
+function Invoke-CloudStore {
+  param([System.Net.HttpListenerContext]$Context)
+
+  $baseUrl = Get-CloudBaseUrl $Context
+  $store = Get-CloudStoreName $Context
+  $apiKey = Get-CloudApiKey $Context
+  $targetUrl = "$baseUrl`?action=readStore&apiKey=$([uri]::EscapeDataString($apiKey))&store=$([uri]::EscapeDataString($store))"
+  $result = Invoke-CloudRequest 'GET' $targetUrl
+  $json = Get-CloudJson $result.Body
+  if ($result.StatusCode -lt 200 -or $result.StatusCode -ge 300) {
+    $message = if ($json.error) { [string]$json.error } else { "Google Apps Script merespons HTTP $($result.StatusCode)." }
+    Write-Json $Context 502 @{ error = $message }
+    return
+  }
+  if ($json -and $json.success -eq $false) {
+    $message = if ($json.error) { [string]$json.error } else { 'Pembacaan store Cloud ditolak.' }
+    Write-Json $Context 502 @{ error = $message }
+    return
+  }
+  if ($json) { Write-Json $Context 200 $json }
+  else { Write-Json $Context 502 @{ error = 'Respons store Cloud bukan JSON yang valid.' } }
+}
+
+function Invoke-CloudRecord {
+  param([System.Net.HttpListenerContext]$Context)
+
+  $baseUrl = Get-CloudBaseUrl $Context
+  $body = Get-RequestBody $Context
+  if (-not $body) { Write-Json $Context 400 @{ error = 'Payload record Cloud kosong.' }; return }
+
+  $payload = Get-CloudJson $body
+  if (-not $payload) { Write-Json $Context 400 @{ error = 'Payload record Cloud bukan JSON yang valid.' }; return }
+
+  $action = [string]$payload.action
+  if ($action -notin @('upsertRecord', 'deleteRecord')) {
+    Write-Json $Context 400 @{ error = 'Action record Cloud tidak valid.' }
+    return
+  }
+
+  $apiKey = Get-CloudApiKey $Context
+  if ($payload.PSObject.Properties.Name -contains 'apiKey') {
+    $payload.apiKey = $apiKey
+  } else {
+    $payload | Add-Member -NotePropertyName apiKey -NotePropertyValue $apiKey
+  }
+  $forwardBody = $payload | ConvertTo-Json -Depth 20 -Compress
+  $result = Invoke-CloudRequest 'POST' $baseUrl $forwardBody
+  $json = Get-CloudJson $result.Body
+  if ($result.StatusCode -lt 200 -or $result.StatusCode -ge 300) {
+    $message = if ($json.error) { [string]$json.error } else { "Google Apps Script merespons HTTP $($result.StatusCode)." }
+    Write-Json $Context 502 @{ error = $message }
+    return
+  }
+  if ($json -and $json.success -eq $false) {
+    $message = if ($json.error) { [string]$json.error } else { "Operasi $action ditolak." }
+    Write-Json $Context 502 @{ error = $message }
+    return
+  }
+  if ($json) { Write-Json $Context 200 $json }
+  else { Write-Json $Context 502 @{ error = 'Respons mutasi record Cloud bukan JSON yang valid.' } }
+}
+
 function Get-TrakCareTargetUrl {
   param(
     [System.Net.HttpListenerContext]$Context,
@@ -469,6 +541,14 @@ while ($listener.IsListening) {
     }
     if ($path -eq '/api/cloud/status' -and $context.Request.HttpMethod -eq 'GET') {
       Invoke-CloudStatus $context
+      continue
+    }
+    if ($path -eq '/api/cloud/store' -and $context.Request.HttpMethod -eq 'GET') {
+      Invoke-CloudStore $context
+      continue
+    }
+    if ($path -eq '/api/cloud/record' -and $context.Request.HttpMethod -eq 'POST') {
+      Invoke-CloudRecord $context
       continue
     }
     if ($path -eq '/api/cloud/backup' -and $context.Request.HttpMethod -eq 'POST') {
