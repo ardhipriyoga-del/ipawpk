@@ -18,6 +18,18 @@ const REQUIRED_COLS = ['Hospitals', 'Jenistarif', 'From Date Tarif', 'ITP RowId'
 const PAGE_SIZE = 50;
 const MASTER_TARIF_CHANGED_EVENT = 'ipaw:master-estimasi-changed';
 
+const normalizeHeader = (value: unknown) =>
+  String(value ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\s+/g, '')
+    .trim()
+    .toLowerCase();
+
+const normalizeMasterValue = (value: unknown) =>
+  String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const notifyMasterTarifChanged = () => {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(MASTER_TARIF_CHANGED_EVENT));
@@ -80,7 +92,7 @@ export default function MasterTarifPage() {
         const firstRow = rows[0];
         const actualKeys = Object.keys(firstRow);
         const missing = REQUIRED_COLS.filter(req =>
-          !actualKeys.some(k => k.trim().toLowerCase() === req.toLowerCase())
+          !actualKeys.some(k => normalizeHeader(k) === normalizeHeader(req))
         );
         if (missing.length > 0) {
           setImportError(`Kolom tidak ditemukan: ${missing.join(', ')}`);
@@ -91,7 +103,7 @@ export default function MasterTarifPage() {
         const normalizeKey = (obj: any) => {
           const n: any = {};
           for (const k of Object.keys(obj)) {
-            const match = REQUIRED_COLS.find(r => r.toLowerCase() === k.trim().toLowerCase());
+            const match = REQUIRED_COLS.find(r => normalizeHeader(r) === normalizeHeader(k));
             if (match) n[match] = obj[k];
           }
           return n;
@@ -117,7 +129,7 @@ export default function MasterTarifPage() {
           itpRowId: String(r['ITP RowId']),
           orderItem: String(r['Order Item']),
           orderItemCode: String(r['Order Item Code']),
-          kelasTarif: String(r['Kelastarif']),
+          kelasTarif: normalizeMasterValue(r['Kelastarif']),
           price: Number(String(r['Price']).replace(/[^0-9.]/g, '')) || 0,
         })));
       } catch (err: any) {
@@ -160,7 +172,7 @@ export default function MasterTarifPage() {
         itpRowId: String(r['ITP RowId'] || ''),
         orderItem: String(r['Order Item'] || ''),
         orderItemCode: String(r['Order Item Code'] || ''),
-        kelasTarif: String(r['Kelastarif'] || ''),
+        kelasTarif: normalizeMasterValue(r['Kelastarif']),
         price: Number(String(r['Price']).replace(/[^0-9.]/g, '')) || 0,
       }));
       await Promise.all(promises);
