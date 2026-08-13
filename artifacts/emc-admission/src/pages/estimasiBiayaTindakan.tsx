@@ -33,7 +33,7 @@ import {
   MasterTarifItem,
   Patient,
 } from '../lib/db';
-import { fmtRp, KELAS_TARIF_OPTIONS, mapKelasTarif } from '../lib/estimasi';
+import { fmtRp } from '../lib/estimasi';
 import { writeLog } from '../lib/writeLog';
 import { formatDate } from '../lib/utils';
 import { enqueueCloudRecordMutation } from '../lib/cloudSync';
@@ -141,11 +141,7 @@ function normalizeRecord(
 }
 
 function getClassLabel(value: string) {
-  return (
-    KELAS_TARIF_OPTIONS.find((option) => option.tarif === value)?.kelas ||
-    KELAS_TARIF_OPTIONS.find((option) => option.kelas === value)?.kelas ||
-    value
-  );
+  return value;
 }
 
 function patientIsEligible(patient: Patient) {
@@ -281,9 +277,11 @@ export default function EstimasiBiayaTindakanPage() {
   );
 
   const classOptions = useMemo(() => {
-    const values = new Set(usableMasterItems.map((item) => item.kelasTarif).filter(Boolean));
-    KELAS_TARIF_OPTIONS.forEach((option) => values.add(option.tarif));
-    return [...values];
+    return [...new Set(
+      usableMasterItems
+        .map((item) => item.kelasTarif.trim())
+        .filter(Boolean),
+    )].sort((a, b) => a.localeCompare(b, 'id'));
   }, [usableMasterItems]);
 
   const filteredRecords = useMemo(() => {
@@ -414,8 +412,10 @@ export default function EstimasiBiayaTindakanPage() {
     const age = dob
       ? Math.max(0, today.getFullYear() - dob.getFullYear() - (today < new Date(today.getFullYear(), dob.getMonth(), dob.getDate()) ? 1 : 0))
       : 0;
-    const mappedClass = mapKelasTarif(patient.roomType || patient.roomName || '');
-    const availableClass = classOptions.includes(mappedClass) ? mappedClass : '';
+    const patientClass = (patient.roomType || '').trim().toLowerCase();
+    const availableClass = classOptions.find(
+      (option) => option.toLowerCase() === patientClass,
+    ) || '';
     setFormData((previous) => ({
       ...previous,
       noRM: patient.noRM,
@@ -1112,8 +1112,8 @@ export default function EstimasiBiayaTindakanPage() {
                 <CardContent className="space-y-4 p-5">
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold">Kelas tarif <span className="text-destructive">*</span></label>
-                    <select value={formData.kelasTarif || ''} onChange={(event) => changeTariffClass(event.target.value)} disabled={!canEdit} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-tariff-class">
-                      <option value="">Pilih kelas tarif</option>
+                     <select value={formData.kelasTarif || ''} onChange={(event) => changeTariffClass(event.target.value)} disabled={!canEdit || !classOptions.length} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="select-tariff-class">
+                       <option value="">{classOptions.length ? 'Pilih kelas tarif dari Master Tarif' : 'Belum ada kelas tarif di Master Tarif'}</option>
                       {classOptions.map((option) => <option key={option} value={option}>{getClassLabel(option)}</option>)}
                     </select>
                   </div>

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getDB, MasterTarifItem, EstimasiItem, EstimasiBiaya } from '../lib/db';
 import {
-  parseCPExcel, lookupHarga, mapKelasTarif, isObatKategori,
-  fmtRp, KELAS_TARIF_OPTIONS, calcAdmin, ADMIN_RATE, ADMIN_MAX, MATERAI_DEFAULT,
+  parseCPExcel, lookupHarga, isObatKategori,
+  fmtRp, calcAdmin, ADMIN_RATE, ADMIN_MAX, MATERAI_DEFAULT,
   type MatchStatus, type CPRow,
 } from '../lib/estimasi';
 import { generateUUID } from '../lib/auth';
@@ -177,19 +177,27 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
   const [saving, setSaving]                   = useState(false);
   const [obatDetailOpen, setObatDetailOpen]   = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const masterClassOptions = useMemo(
+    () => [...new Set(masterItems.map(item => item.kelasTarif.trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'id')),
+    [masterItems],
+  );
 
   // ── Load master tarif items + existing estimasi ──────────────────────────
   const loadData = useCallback(async () => {
     const db = await getDB();
     const tarifs = await db.getAll('masterTarifs');
     const activeTarif = tarifs.filter(t => t.status === 'aktif').sort((a, b) => b.createdAt - a.createdAt)[0];
+    let masterClasses: string[] = [];
     if (activeTarif) {
       const mItems = await db.getAllFromIndex('masterTarifItems', 'masterTarifId', activeTarif.id!);
+      masterClasses = [...new Set(mItems.map(item => item.kelasTarif.trim()).filter(Boolean))];
       setMasterItems(mItems);
       setHasMasterTarif(true);
       const materai = mItems.find(i => i.orderItem.toLowerCase().includes('materai'));
       if (materai) setMateraiHarga(materai.price);
     } else {
+      setMasterItems([]);
       setHasMasterTarif(false);
     }
 
@@ -197,7 +205,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
     const existing = allEstimasi.find(e => e.episodeNo === patient.episodeNo);
     if (existing) {
       setKelasPerawatan(existing.kelasPerawatan);
-      setKelasTarif(existing.kelasTarif);
+      setKelasTarif(masterClasses.includes(existing.kelasTarif) ? existing.kelasTarif : '');
       setNamaFileCP(existing.namaFileCP);
       setDiagnosa(existing.diagnosa ?? '');
       setLamaRawat(existing.lamaRawat ?? computeDefaultLamaRawat(patient.admissionDate, patient.dischargeDate));
@@ -211,7 +219,9 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
       }
     } else {
       const defaultKelas = patient.roomType?.trim() || '';
-      const defaultTarif = mapKelasTarif(defaultKelas);
+      const defaultTarif = masterClasses.find(
+        option => option.toLowerCase() === defaultKelas.toLowerCase(),
+      ) || '';
       setKelasPerawatan(defaultKelas);
       setKelasTarif(defaultTarif);
       setDiagnosa(patient.diagnosaMasuk || patient.diagnosakUtama || '');
@@ -224,9 +234,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
   }, [isOpen, loadData]);
 
   // ── Kelas change → re-match items ────────────────────────────────────────
-  const handleKelasChange = (kelas: string) => {
-    const tarif = KELAS_TARIF_OPTIONS.find(o => o.kelas === kelas)?.tarif ?? kelas;
-    setKelasPerawatan(kelas);
+  const handleKelasChange = (tarif: string) => {
     setKelasTarif(tarif);
     if (masterItems.length > 0) {
       setItems(prev => prev.map(item => {
@@ -243,7 +251,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!kelasTarif) { toast.error('Pilih Kelas Perawatan terlebih dahulu'); return; }
+    if (!kelasTarif) { toast.error('Pilih Kelas Tarif terlebih dahulu'); return; }
 
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -340,7 +348,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const handleSave = async () => {
-    if (!kelasTarif) { toast.error('Pilih Kelas Perawatan terlebih dahulu'); return; }
+    if (!kelasTarif) { toast.error('Pilih Kelas Tarif terlebih dahulu'); return; }
     setSaving(true);
     try {
       const db = await getDB();
@@ -549,17 +557,20 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
       <div className="flex flex-col gap-3 bg-muted/40 border border-border rounded-lg p-3 mt-1">
         {/* Row 1: Kelas + Upload */}
         <div className="flex flex-wrap gap-3 items-end">
-          {/* Kelas Perawatan */}
+          {/* Kelas Tarif from Master Tarif */}
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-muted-foreground">Kelas Perawatan</label>
+            <label className="text-xs font-semibold text-muted-foreground">Kelas Tarif</label>
             <select
-              value={kelasPerawatan}
+              value={kelasTarif}
               onChange={e => handleKelasChange(e.target.value)}
-              className="h-9 px-3 border border-input rounded-md bg-background text-sm min-w-[140px]"
+              disabled={!masterClassOptions.length}
+              className="h-9 px-3 border border-input rounded-md bg-background text-sm min-w-[180px]"
             >
-              <option value="">— Pilih Kelas —</option>
-              {KELAS_TARIF_OPTIONS.map(o => (
-                <option key={o.kelas} value={o.kelas}>{o.kelas}</option>
+              <option value="">
+                {masterClassOptions.length ? '— Pilih dari Master Tarif —' : '— Master Tarif belum tersedia —'}
+              </option>
+              {masterClassOptions.map(option => (
+                <option key={option} value={option}>{option}</option>
               ))}
             </select>
           </div>
@@ -632,7 +643,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
           <FileSpreadsheet className="w-12 h-12 opacity-20" />
           <p className="font-semibold">Belum ada estimasi biaya</p>
           <p className="text-sm">Upload file CP Excel untuk memulai, atau tambah item manual.</p>
-          {kelasPerawatan && (
+          {kelasTarif && (
             <Button variant="outline" size="sm" onClick={() => addManualItem('TINDAKAN')}>
               <Plus className="w-3.5 h-3.5 mr-1" /> Tambah Item Manual
             </Button>

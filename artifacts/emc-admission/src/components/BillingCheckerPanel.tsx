@@ -7,7 +7,6 @@ import {
   parseBillingExcel, checkBillingItems, runRuleEngine,
   calcOverallStatus, calcLamaRawat, fmtRpBilling,
 } from '../lib/billing';
-import { mapKelasTarif } from '../lib/estimasi';
 import { generateUUID } from '../lib/auth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -53,7 +52,10 @@ export default function BillingCheckerPanel({ patient, user }: Props) {
   const [showHistory, setShowHistory]     = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const kelasTarif = mapKelasTarif(patient.roomType || '');
+  const kelasTarif = masterItems
+    .map(item => item.kelasTarif.trim())
+    .filter(Boolean)
+    .find(option => option.toLowerCase() === (patient.roomType || '').trim().toLowerCase()) || '';
   const lamaRawat  = calcLamaRawat(patient.admissionDate, patient.dischargeDate);
 
   const loadData = useCallback(async () => {
@@ -67,6 +69,8 @@ export default function BillingCheckerPanel({ patient, user }: Props) {
     if (aktif?.id) {
       const items = await db.getAllFromIndex('masterTarifItems', 'masterTarifId', aktif.id);
       setMasterItems(items);
+    } else {
+      setMasterItems([]);
     }
     const patientChecks = await db.getAllFromIndex('billingChecks', 'noRM', patient.noRM);
     const sorted = patientChecks
@@ -86,6 +90,11 @@ export default function BillingCheckerPanel({ patient, user }: Props) {
     if (!file) return;
     if (!activeTarif) {
       toast.error('Tidak ada Master Tarif aktif. Upload Master Tarif di Pengaturan → Master Tarif.');
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
+    if (!kelasTarif) {
+      toast.error('Kelas pasien belum cocok dengan kolom Kelastarif pada Master Tarif aktif.');
       if (fileRef.current) fileRef.current.value = '';
       return;
     }
