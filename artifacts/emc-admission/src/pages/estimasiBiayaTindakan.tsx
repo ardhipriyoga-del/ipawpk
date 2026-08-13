@@ -33,7 +33,7 @@ import {
   MasterTarifItem,
   Patient,
 } from '../lib/db';
-import { fmtRp } from '../lib/estimasi';
+import { fmtRp, normalizeMasterTarifClass } from '../lib/estimasi';
 import { writeLog } from '../lib/writeLog';
 import { formatDate } from '../lib/utils';
 import { enqueueCloudRecordMutation } from '../lib/cloudSync';
@@ -221,7 +221,13 @@ export default function EstimasiBiayaTindakanPage() {
       );
       setPatients((rawPatients as Patient[]).filter(patientIsEligible));
       setMasterTarifs(rawMasters as MasterTarif[]);
-      setMasterItems(rawItems as MasterTarifItem[]);
+      setMasterItems(
+        (rawItems as MasterTarifItem[]).map((item) => ({
+          ...item,
+          masterTarifId: Number.isFinite(Number(item.masterTarifId)) ? Number(item.masterTarifId) : item.masterTarifId,
+          kelasTarif: normalizeMasterTarifClass(item.kelasTarif),
+        })),
+      );
     } catch (error) {
       console.error(error);
       setLoadError('Data estimasi belum dapat dimuat dari penyimpanan lokal.');
@@ -261,7 +267,12 @@ export default function EstimasiBiayaTindakanPage() {
   }, [igdLoading, igdPatients.length, loadIGDPatients, patientSource]);
 
   const activeMasterIds = useMemo(
-    () => new Set(masterTarifs.filter((master) => master.status === 'aktif').map((master) => master.id)),
+    () => new Set(
+      masterTarifs
+        .filter((master) => String(master.status).toLowerCase() === 'aktif')
+        .map((master) => Number(master.id))
+        .filter((id) => Number.isFinite(id)),
+    ),
     [masterTarifs],
   );
 
@@ -271,7 +282,8 @@ export default function EstimasiBiayaTindakanPage() {
         (item) =>
           !masterTarifs.length ||
           item.masterTarifId === undefined ||
-          activeMasterIds.has(item.masterTarifId),
+          !Number.isFinite(Number(item.masterTarifId)) ||
+          activeMasterIds.has(Number(item.masterTarifId)),
       ),
     [activeMasterIds, masterItems, masterTarifs.length],
   );
@@ -279,7 +291,7 @@ export default function EstimasiBiayaTindakanPage() {
   const classOptions = useMemo(() => {
     return [...new Set(
       usableMasterItems
-        .map((item) => item.kelasTarif.trim())
+        .map((item) => normalizeMasterTarifClass(item.kelasTarif))
         .filter(Boolean),
     )].sort((a, b) => a.localeCompare(b, 'id'));
   }, [usableMasterItems]);
@@ -321,7 +333,7 @@ export default function EstimasiBiayaTindakanPage() {
     const query = tariffSearch.trim().toLowerCase();
     const selectedClass = formData.kelasTarif || '';
     return usableMasterItems
-      .filter((item) => !selectedClass || item.kelasTarif === selectedClass)
+      .filter((item) => !selectedClass || normalizeMasterTarifClass(item.kelasTarif) === normalizeMasterTarifClass(selectedClass))
       .filter((item) => {
         const haystack = `${item.orderItem} ${item.orderItemCode} ${item.itpRowId} ${item.jenisTarif}`.toLowerCase();
         return !query || haystack.includes(query);
@@ -414,7 +426,7 @@ export default function EstimasiBiayaTindakanPage() {
       : 0;
     const patientClass = (patient.roomType || '').trim().toLowerCase();
     const availableClass = classOptions.find(
-      (option) => option.toLowerCase() === patientClass,
+      (option) => normalizeMasterTarifClass(option).toLowerCase() === normalizeMasterTarifClass(patientClass).toLowerCase(),
     ) || '';
     setFormData((previous) => ({
       ...previous,
@@ -443,7 +455,7 @@ export default function EstimasiBiayaTindakanPage() {
     const nextItems = previousItems.map((item) => {
       const match = usableMasterItems.find(
         (master) =>
-          master.kelasTarif === value &&
+          normalizeMasterTarifClass(master.kelasTarif) === normalizeMasterTarifClass(value) &&
           ((item.kodeTarif && master.orderItemCode === item.kodeTarif) ||
             master.orderItem.toLowerCase() === item.namaItem.toLowerCase()),
       );

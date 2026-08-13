@@ -3,7 +3,7 @@ import { getDB, MasterTarifItem, EstimasiItem, EstimasiBiaya } from '../lib/db';
 import {
   parseCPExcel, lookupHarga, isObatKategori,
   fmtRp, calcAdmin, ADMIN_RATE, ADMIN_MAX, MATERAI_DEFAULT,
-  type MatchStatus, type CPRow,
+  normalizeMasterTarifClass, type MatchStatus, type CPRow,
 } from '../lib/estimasi';
 import { generateUUID } from '../lib/auth';
 import { Button } from '@/components/ui/button';
@@ -178,7 +178,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
   const [obatDetailOpen, setObatDetailOpen]   = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const masterClassOptions = useMemo(
-    () => [...new Set(masterItems.map(item => item.kelasTarif.trim()).filter(Boolean))]
+    () => [...new Set(masterItems.map(item => normalizeMasterTarifClass(item.kelasTarif)).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'id')),
     [masterItems],
   );
@@ -187,10 +187,14 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
   const loadData = useCallback(async () => {
     const db = await getDB();
     const tarifs = await db.getAll('masterTarifs');
-    const activeTarif = tarifs.filter(t => t.status === 'aktif').sort((a, b) => b.createdAt - a.createdAt)[0];
+    const activeTarif = tarifs
+      .filter(t => String(t.status).toLowerCase() === 'aktif')
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
     let masterClasses: string[] = [];
     if (activeTarif) {
-      const mItems = await db.getAllFromIndex('masterTarifItems', 'masterTarifId', activeTarif.id!);
+      const mItems = (await db.getAll('masterTarifItems'))
+        .filter(item => Number(item.masterTarifId) === Number(activeTarif.id))
+        .map(item => ({ ...item, kelasTarif: normalizeMasterTarifClass(item.kelasTarif) }));
       masterClasses = [...new Set(mItems.map(item => item.kelasTarif.trim()).filter(Boolean))];
       setMasterItems(mItems);
       setHasMasterTarif(true);
@@ -218,7 +222,7 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
         setAdminOverrideInput(String(existing.adminOverrideValue));
       }
     } else {
-      const defaultKelas = patient.roomType?.trim() || '';
+      const defaultKelas = normalizeMasterTarifClass(patient.roomType);
       const defaultTarif = masterClasses.find(
         option => option.toLowerCase() === defaultKelas.toLowerCase(),
       ) || '';
@@ -242,7 +246,10 @@ export default function EstimasiPanel({ isOpen, patient, user, onClose, isInline
         const res = lookupHarga(item.namaItem, tarif, masterItems);
         return { ...item, harga: res.price, matchStatus: res.status, matchedName: res.matchedName, masterTarifItemId: res.masterTarifItemId };
       }));
-      const materai = masterItems.find(i => i.kelasTarif === tarif && i.orderItem.toLowerCase().includes('materai'));
+        const materai = masterItems.find(
+          i => normalizeMasterTarifClass(i.kelasTarif) === normalizeMasterTarifClass(tarif)
+            && i.orderItem.toLowerCase().includes('materai'),
+        );
       setMateraiHarga(materai ? materai.price : MATERAI_DEFAULT);
     }
   };

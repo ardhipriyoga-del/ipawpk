@@ -7,6 +7,10 @@ function normStr(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+export function normalizeMasterTarifClass(value: unknown): string {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
 function levenshtein(a: string, b: string): number {
   const m = a.length, n = b.length;
   if (!m) return n;
@@ -39,7 +43,8 @@ export function lookupHarga(
   items: MasterTarifItem[],
   penjamin?: string,
 ): LookupResult {
-  const byKelas = items.filter(i => i.kelasTarif === kelasTarif);
+  const selectedClass = normalizeMasterTarifClass(kelasTarif);
+  const byKelas = items.filter(i => normalizeMasterTarifClass(i.kelasTarif) === selectedClass);
   if (!byKelas.length) return { price: 0, status: 'unmapped', matchedName: namaItem };
 
   // Some Master Tarif files carry the payer/product family in Hospitals or
