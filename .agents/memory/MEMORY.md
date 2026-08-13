@@ -39,3 +39,4 @@
 - [Offline realtime foundation](offline-realtime-foundation.md) — standalone ipaw.html authenticates locally and keeps durable pending changes in an IndexedDB outbox.
 - [Billing WhatsApp QR](qr-whatsapp-billing.md) — staff scans a local QR that opens a prefilled WhatsApp chat to the patient's family number.
 - [KTM email handoff](ktm-email-handoff.md) — KTM opens a reviewed, prefilled local email draft with insurer recipient and standardized subject.
+- [Master tariff activation](master-tariff-activation.md) — first imported tariff is immediately usable; legacy workspaces fall back to the latest tariff set when none is active.

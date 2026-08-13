@@ -144,6 +144,15 @@ function getClassLabel(value: string) {
   return value;
 }
 
+function normalizeMasterTarifRecord(master: MasterTarif): MasterTarif {
+  const numericId = Number(master.id);
+  return {
+    ...master,
+    id: Number.isFinite(numericId) ? numericId : master.id,
+    status: String(master.status ?? '').trim().toLowerCase() === 'aktif' ? 'aktif' : 'nonaktif',
+  };
+}
+
 function patientIsEligible(patient: Patient) {
   const searchable = `${patient.ward} ${patient.roomName} ${patient.roomType}`.toLowerCase();
   return patient.status !== 'pulang' && Boolean(searchable.trim());
@@ -220,7 +229,7 @@ export default function EstimasiBiayaTindakanPage() {
           .sort((a, b) => b.updatedAt - a.updatedAt),
       );
       setPatients((rawPatients as Patient[]).filter(patientIsEligible));
-      setMasterTarifs(rawMasters as MasterTarif[]);
+      setMasterTarifs((rawMasters as MasterTarif[]).map(normalizeMasterTarifRecord));
       setMasterItems(
         (rawItems as MasterTarifItem[]).map((item) => ({
           ...item,
@@ -276,17 +285,33 @@ export default function EstimasiBiayaTindakanPage() {
     [masterTarifs],
   );
 
+  const fallbackMasterId = useMemo(() => {
+    if (activeMasterIds.size > 0 || !masterTarifs.length) return null;
+    const candidates = [...masterTarifs]
+      .filter((master) => Number.isFinite(Number(master.id)))
+      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    return candidates.find((master) =>
+      masterItems.some((item) => Number(item.masterTarifId) === Number(master.id)),
+    )?.id ?? null;
+  }, [activeMasterIds, masterItems, masterTarifs]);
+
   const usableMasterItems = useMemo(
     () =>
       masterItems.filter(
-        (item) =>
-          !masterTarifs.length ||
-          item.masterTarifId === undefined ||
-          !Number.isFinite(Number(item.masterTarifId)) ||
-          activeMasterIds.has(Number(item.masterTarifId)),
+        (item) => {
+          if (!masterTarifs.length) return true;
+          if (item.masterTarifId === undefined || !Number.isFinite(Number(item.masterTarifId))) return true;
+          if (activeMasterIds.size > 0) return activeMasterIds.has(Number(item.masterTarifId));
+          // A legacy/imported workspace can contain a tariff set without an
+          // active parent yet. Keep the form usable with the latest set until
+          // the user activates a master in Pengaturan > Master Tarif.
+          return fallbackMasterId !== null && Number(item.masterTarifId) === Number(fallbackMasterId);
+        },
       ),
-    [activeMasterIds, masterItems, masterTarifs.length],
+    [activeMasterIds, fallbackMasterId, masterItems, masterTarifs.length],
   );
+
+  const usingFallbackMasterTarif = masterTarifs.length > 0 && activeMasterIds.size === 0 && usableMasterItems.length > 0;
 
   const classOptions = useMemo(() => {
     return [...new Set(
@@ -456,8 +481,9 @@ export default function EstimasiBiayaTindakanPage() {
       const match = usableMasterItems.find(
         (master) =>
           normalizeMasterTarifClass(master.kelasTarif) === normalizeMasterTarifClass(value) &&
-          ((item.kodeTarif && master.orderItemCode === item.kodeTarif) ||
-            master.orderItem.toLowerCase() === item.namaItem.toLowerCase()),
+          ((item.kodeTarif &&
+            master.orderItemCode.trim().toLowerCase() === item.kodeTarif.trim().toLowerCase()) ||
+            master.orderItem.trim().toLowerCase() === item.namaItem.trim().toLowerCase()),
       );
       if (!match) return item;
       return {
@@ -481,7 +507,13 @@ export default function EstimasiBiayaTindakanPage() {
       return;
     }
     const existingIndex = (formData.items || []).findIndex(
-      (item) => item.masterTarifItemId === master.id || (item.kodeTarif && item.kodeTarif === master.orderItemCode),
+      (item) =>
+        (item.masterTarifItemId !== undefined &&
+          master.id !== undefined &&
+          Number(item.masterTarifItemId) === Number(master.id)) ||
+        (item.kodeTarif &&
+          master.orderItemCode &&
+          item.kodeTarif.trim().toLowerCase() === master.orderItemCode.trim().toLowerCase()),
     );
     if (existingIndex >= 0) {
       updateItem(existingIndex, 'qty', (formData.items?.[existingIndex]?.qty || 1) + 1);
@@ -1133,7 +1165,20 @@ export default function EstimasiBiayaTindakanPage() {
                     <div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Item tersimpan</p><p className="mt-1 text-xl font-bold">{formData.items?.length || 0}</p></div>
                     <div className="rounded-lg bg-primary/10 p-3"><p className="text-xs text-primary">Total saat ini</p><p className="mt-1 text-lg font-bold text-primary">{fmtRp(total)}</p></div>
                   </div>
-                  {!masterItems.length && <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"><AlertCircle className="h-4 w-4 shrink-0" /> Item Master Tarif belum tersedia di penyimpanan lokal. Silakan import Master Tarif beserta rincian itemnya.</div>}
+                   {!masterItems.length ? (
+                     <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                       <AlertCircle className="h-4 w-4 shrink-0" />
+                       <span>Item Master Tarif belum tersedia di penyimpanan lokal. Silakan import Master Tarif beserta rincian itemnya.</span>
+                     </div>
+                   ) : usingFallbackMasterTarif ? (
+                     <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                       <AlertCircle className="h-4 w-4 shrink-0" />
+                       <span>
+                         Belum ada Master Tarif aktif. Kelas tarif dari Master Tarif terakhir tetap dapat dipilih sementara.
+                         Aktifkan Master Tarif yang benar melalui <a href="#/master-tarif" className="font-semibold underline">Pengaturan Master Tarif</a>.
+                       </span>
+                     </div>
+                   ) : null}
                 </CardContent>
               </Card>
             </div>

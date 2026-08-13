@@ -146,6 +146,10 @@ export default function MasterTarifPage() {
     setImporting(true);
     try {
       const db = await getDB();
+      const existingTarifs = await db.getAll('masterTarifs');
+      const hasActiveTarif = existingTarifs.some(
+        (existing) => String(existing.status ?? '').trim().toLowerCase() === 'aktif',
+      );
 
       // Log activity
       const tarif: MasterTarif = {
@@ -155,7 +159,9 @@ export default function MasterTarifPage() {
         tanggalBerlaku: importForm.tanggalBerlaku.trim(),
         tanggalImport: formatDate(new Date()),
         jumlahItem: importRaw.length,
-        status: 'nonaktif',
+        // The first imported tariff is immediately usable. Later imports
+        // remain selectable as versions until the user activates one.
+        status: hasActiveTarif ? 'nonaktif' : 'aktif',
         importedBy: user?.namaLengkap || '-',
         createdAt: Date.now(),
       };
