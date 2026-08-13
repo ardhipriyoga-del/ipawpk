@@ -681,13 +681,20 @@ export default function EstimasiBiayaTindakanPage() {
     pdf.setFontSize(8);
     pdf.text('DATA PASIEN', 16, 44);
 
-    const drawInlineField = (label: string, value: string, x: number, y: number, width: number) => {
+    const drawInlineField = (
+      label: string,
+      value: string,
+      x: number,
+      y: number,
+      width: number,
+      labelWidth: number,
+    ) => {
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(6);
       pdf.setTextColor(...muted);
-      const labelText = `${label.toUpperCase()}:`;
-      pdf.text(labelText, x, y);
-      const valueX = x + pdf.getTextWidth(labelText) + 2;
+      pdf.text(label.toUpperCase(), x, y);
+      pdf.text(':', x + labelWidth - 2, y);
+      const valueX = x + labelWidth + 2;
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(7.3);
       pdf.setTextColor(...ink);
@@ -695,15 +702,15 @@ export default function EstimasiBiayaTindakanPage() {
       pdf.text(lines[0] || '-', valueX, y);
     };
 
-    drawInlineField('Nama pasien', record.namaPasien, 16, 52, 60);
-    drawInlineField('No. RM', record.noRM, 80, 52, 58);
-    drawInlineField('Episode', record.episodeNo || '-', 144, 52, 50);
-    drawInlineField('Ruangan', record.ruangan || '-', 16, 61, 60);
-    drawInlineField('Penjamin', record.penjamin || '-', 80, 61, 58);
-    drawInlineField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 144, 61, 50);
-    drawInlineField('Tindakan', record.tindakan || '-', 16, 70, 60);
-    drawInlineField('DPJP', record.dokterOperator || '-', 80, 70, 58);
-    drawInlineField('Tanggal', formatDate(record.updatedAt), 144, 70, 50);
+    drawInlineField('Nama pasien', record.namaPasien, 16, 52, 60, 24);
+    drawInlineField('No. RM', record.noRM, 80, 52, 58, 22);
+    drawInlineField('Episode', record.episodeNo || '-', 144, 52, 50, 25);
+    drawInlineField('Ruangan', record.ruangan || '-', 16, 61, 60, 24);
+    drawInlineField('Penjamin', record.penjamin || '-', 80, 61, 58, 22);
+    drawInlineField('Kelas tarif', getClassLabel(record.kelasTarif || '-'), 144, 61, 50, 25);
+    drawInlineField('Tindakan', record.tindakan || '-', 16, 70, 60, 24);
+    drawInlineField('DPJP', record.dokterOperator || '-', 80, 70, 58, 22);
+    drawInlineField('Tanggal', formatDate(record.updatedAt), 144, 70, 50, 25);
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
@@ -872,10 +879,6 @@ export default function EstimasiBiayaTindakanPage() {
           <div className="absolute right-0 top-0 h-40 w-40 translate-x-12 -translate-y-20 rounded-full bg-primary/10" />
           <div className="relative flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div>
-              <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-primary">
-                <span className="h-2 w-2 rounded-full bg-primary" />
-                IPAW v2 · Keuangan klinis
-              </div>
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Estimasi Biaya Tindakan</h1>
               <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
                 Susun rincian biaya dari Master Tarif, simpan snapshot, lalu kirim untuk konfirmasi keluarga atau penjamin.
@@ -1118,7 +1121,7 @@ export default function EstimasiBiayaTindakanPage() {
                     <div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Item tersimpan</p><p className="mt-1 text-xl font-bold">{formData.items?.length || 0}</p></div>
                     <div className="rounded-lg bg-primary/10 p-3"><p className="text-xs text-primary">Total saat ini</p><p className="mt-1 text-lg font-bold text-primary">{fmtRp(total)}</p></div>
                   </div>
-                  {!masterItems.length && <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"><AlertCircle className="h-4 w-4 shrink-0" /> Master Tarif belum tersedia di penyimpanan lokal.</div>}
+                  {!masterItems.length && <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"><AlertCircle className="h-4 w-4 shrink-0" /> Item Master Tarif belum tersedia di penyimpanan lokal. Silakan import Master Tarif beserta rincian itemnya.</div>}
                 </CardContent>
               </Card>
             </div>

@@ -397,6 +397,9 @@ export const applySmartRestore = async (plan: SmartRestorePlan): Promise<SmartRe
     }
     await tx.done;
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ipaw:master-estimasi-changed'));
+  }
   return {
     created,
     updated,
@@ -502,6 +505,7 @@ export const restoreDataJSON = async (file: File): Promise<void> => {
 
   await importAllStores(payload.database);
   if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ipaw:master-estimasi-changed'));
     window.dispatchEvent(new Event('ipaw:notification-restore'));
   }
 };

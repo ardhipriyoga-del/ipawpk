@@ -1105,6 +1105,7 @@ async function performRestoreCloud(options: { timeoutMs?: number } = {}): Promis
   await importAllStores(data);
   await discardPendingLocalChangesAfterRestore();
   if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ipaw:master-estimasi-changed'));
     window.dispatchEvent(new Event('ipaw:notification-restore'));
   }
 

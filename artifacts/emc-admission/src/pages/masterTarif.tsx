@@ -16,6 +16,13 @@ import { formatDateTime, formatDate } from '../lib/utils';
 
 const REQUIRED_COLS = ['Hospitals', 'Jenistarif', 'From Date Tarif', 'ITP RowId', 'Order Item', 'Order Item Code', 'Kelastarif', 'Price'];
 const PAGE_SIZE = 50;
+const MASTER_TARIF_CHANGED_EVENT = 'ipaw:master-estimasi-changed';
+
+const notifyMasterTarifChanged = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MASTER_TARIF_CHANGED_EVENT));
+  }
+};
 
 const fmtRp = (n: number) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
 const fmtDate = (ts: number) => formatDateTime(ts);
@@ -166,7 +173,8 @@ export default function MasterTarifPage() {
       setImportError('');
       setImportForm({ nama: '', rumahSakit: '', jenisTarif: '', tanggalBerlaku: '' });
       if (fileRef.current) fileRef.current.value = '';
-      load();
+      await load();
+      notifyMasterTarifChanged();
     } catch (err: any) {
       toast.error('Import gagal: ' + err.message);
     } finally {
@@ -186,7 +194,8 @@ export default function MasterTarifPage() {
     }
     await tx.done;
     toast.success(`Master Tarif "${tarif.nama}" sekarang aktif.`);
-    load();
+    await load();
+    notifyMasterTarifChanged();
   };
 
   // ── Delete ────────────────────────────────────────────────────────────────
@@ -202,7 +211,8 @@ export default function MasterTarifPage() {
     await tx.done;
     toast.success('Master Tarif berhasil dihapus.');
     if (selectedTarif?.id === tarif.id) setSelectedTarif(null);
-    load();
+    await load();
+    notifyMasterTarifChanged();
   };
 
   // ── Detail view ───────────────────────────────────────────────────────────
